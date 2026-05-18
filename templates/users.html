@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Quản lý tài khoản</title>
+    <style>
+        body { font-family: Arial, sans-serif; background:#f3f4f6; margin:0; }
+        header { background: linear-gradient(90deg,#0ea5e9,#2563eb); color:white; padding:10px 20px; display:flex; align-items:center; justify-content:space-between; }
+        h1 { margin:0; font-size:18px; }
+        main { max-width:800px; margin:16px auto; padding:0 16px; }
+        a { color:#1d4ed8; text-decoration:none; }
+        a:hover { text-decoration:underline; }
+        table { width:100%; border-collapse:collapse; margin-top:12px; background:white; border-radius:8px; overflow:hidden; }
+        th, td { padding:8px 10px; border-bottom:1px solid #e5e7eb; font-size:13px; }
+        th { background:#f1f5f9; text-align:left; }
+        .actions { display:flex; gap:6px; }
+        input[type=text], input[type=password] { padding:4px 6px; border-radius:4px; border:1px solid #d4d4d8; font-size:13px; }
+        button { padding:4px 8px; border-radius:4px; border:1px solid #1d4ed8; background:#2563eb; color:white; font-size:12px; cursor:pointer; }
+        button.secondary { border-color:#6b7280; background:#e5e7eb; color:#111827; }
+        .card { background:white; padding:10px 12px; border-radius:8px; box-shadow:0 8px 20px rgba(15,23,42,0.06); margin-top:12px; }
+        .flash { margin-top:8px; font-size:13px; padding:6px 8px; border-radius:6px; }
+        .flash.error { background:#fee2e2; color:#991b1b; }
+        .flash.success { background:#dcfce7; color:#166534; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>Quản lý tài khoản đăng nhập</h1>
+    <div>
+        <a href="{{ url_for('index') }}" style="margin-right:12px;">&laquo; Về trang chính</a>
+        <a href="{{ url_for('logout') }}">Đăng xuất ({{ current_user }})</a>
+    </div>
+</header>
+<main>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="flash {{ category }}">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <div class="card">
+        <h2 style="margin:0 0 6px; font-size:15px;">Tạo / đổi mật khẩu tài khoản</h2>
+        <form method="post" action="{{ url_for('manage_users') }}">
+            <input type="hidden" name="action" value="create_or_update" />
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end;">
+                <div>
+                    <label style="font-size:12px;">Tài khoản</label><br/>
+                    <input type="text" name="username" required />
+                </div>
+                <div>
+                    <label style="font-size:12px;">Mật khẩu</label><br/>
+                    <input type="password" name="password" required />
+                </div>
+                <div>
+                    <button type="submit">Lưu tài khoản</button>
+                </div>
+            </div>
+            <p style="font-size:12px; color:#6b7280; margin-top:6px;">Nếu tài khoản đã tồn tại sẽ đổi mật khẩu, nếu chưa có sẽ tạo mới.</p>
+        </form>
+    </div>
+
+    <h2 style="margin-top:16px; font-size:15px;">Danh sách tài khoản hiện có</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Tên đăng nhập</th>
+                <th>Hành động</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for username, info in users.items() %}
+            <tr>
+                <td>{{ username }}</td>
+                <td>
+                    {% if username != 'admin' %}
+                    <form method="post" action="{{ url_for('manage_users') }}" style="display:inline;">
+                        <input type="hidden" name="action" value="delete" />
+                        <input type="hidden" name="username" value="{{ username }}" />
+                        <button type="submit" class="secondary" onclick="return confirm('Xóa tài khoản {{ username }}?');">Xóa</button>
+                    </form>
+                    {% else %}
+                        (admin mặc định)
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

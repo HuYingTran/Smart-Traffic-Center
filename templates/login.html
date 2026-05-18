@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Đăng nhập hệ thống giao thông</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #0f172a; color: #e5e7eb; margin: 0; display:flex; align-items:center; justify-content:center; height:100vh; }
+        .card { background:#111827; padding:24px 26px; border-radius:10px; box-shadow:0 18px 45px rgba(0,0,0,0.5); width:320px; max-width:90vw; }
+        h1 { margin:0 0 12px; font-size:18px; text-align:center; }
+        label { display:block; font-size:13px; margin-top:10px; }
+        input { width:100%; padding:7px 8px; margin-top:4px; border-radius:6px; border:1px solid #374151; background:#020617; color:#e5e7eb; box-sizing:border-box; }
+        button { width:100%; margin-top:14px; padding:8px 10px; border-radius:6px; border:1px solid #1d4ed8; background:#2563eb; color:white; cursor:pointer; font-size:14px; }
+        button:hover { background:#1d4ed8; }
+        .flash { margin-top:10px; font-size:13px; padding:6px 8px; border-radius:6px; }
+        .flash.error { background:#7f1d1d; color:#fee2e2; }
+        .flash.success { background:#14532d; color:#dcfce7; }
+        .note { font-size:12px; color:#9ca3af; margin-top:10px; text-align:center; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>Đăng nhập</h1>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="flash {{ category }}">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <form method="post" action="{{ url_for('login', next=request.args.get('next')) }}">
+        <label for="username">Tài khoản</label>
+        <input id="username" name="username" type="text" autocomplete="username" required />
+
+        <label for="password">Mật khẩu</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required />
+
+        <button type="submit">Đăng nhập</button>
+    </form>
+    <div class="note">
+        Tài khoản mặc định: <strong>admin / admin</strong><br/>
+        Nên đổi mật khẩu và tạo tài khoản riêng sau khi đăng nhập.
+    </div>
+</div>
+</body>
+</html>

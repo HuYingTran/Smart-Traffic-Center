@@ -1,0 +1,5 @@
+{
+  "admin": {
+    "password": "pbkdf2:sha256:260000$IdyxhNwCx5qH6A4D$0d1befcaa258dafa8c61bdfbac4b375969981109727ccba15471a3ed9334ba1c"
+  }
+}

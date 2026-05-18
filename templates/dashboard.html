@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Giám sát đèn giao thông</title>
+  <!-- Leaflet CSS cho bản đồ tổng quan các nút giao -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <style>
+      body { font-family: Arial, sans-serif; background: #f3f4f6; color: #111827; margin: 0; padding: 0; font-size: 14px; }
+      header { background: linear-gradient(90deg,#0ea5e9,#2563eb); color: white; padding: 16px 28px; box-shadow: 0 1px 4px rgba(15,23,42,0.15); }
+      h1 { margin: 0; font-size: 22px; font-weight: 700; }
+      main { padding: 20px 24px; max-width: none; margin: 0; }
+      .table-wrapper { width: 100%; overflow-x: auto; }
+      table { border-collapse: collapse; width: 100%; min-width: 720px; background: #ffffff; border-radius: 10px; overflow: hidden; box-shadow: 0 10px 25px rgba(15,23,42,0.08); table-layout: fixed; }
+      th, td { border: 1px solid #e5e7eb; padding: 10px; text-align: center; font-size: 14px; }
+      thead th { background-color: #f9fafb; color: #374151; text-transform: uppercase; letter-spacing: .06em; font-size: 12px; font-weight: 700; }
+      tbody tr:nth-child(even) { background-color: #f9fafb; }
+      tbody tr:nth-child(odd) { background-color: #ffffff; }
+      tbody tr:hover { background-color: #e5f3ff; }
+      .badge { padding: 4px 10px; border-radius: 999px; color: white; font-size: 12px; display: inline-block; font-weight: 600; }
+      .RED { background: #ef4444; }
+      .YELLOW { background: #fbbf24; color: #111827; }
+      .GREEN { background: #22c55e; }
+      .badge-mode-auto { background: #22c55e; }
+      .badge-mode-manual { background: #f97316; }
+      .badge-traffic-normal { background: #22c55e; }
+      .badge-traffic-busy { background: #eab308; }
+      .badge-traffic-jam { background: #ef4444; }
+      .badge-traffic-incident { background: #6366f1; }
+      .flash { margin-bottom: 10px; padding: 9px 13px; border-radius: 6px; font-size: 14px; font-weight: 500; }
+      .flash.success { background: #dcfce7; color: #166534; border: 1px solid #22c55e; }
+      .flash.error { background: #fee2e2; color: #b91c1c; border: 1px solid #ef4444; }
+      form.inline { display: inline-block; margin: 0 4px; }
+      select, button { padding: 4px 6px; font-size: 12px; }
+      .btn-link { padding: 4px 8px; background: #0288d1; color: #fff; border-radius: 999px; text-decoration: none; font-size: 12px; }
+      .btn-link:hover { background: #0369a1; }
+      .camera-pill { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.6rem; border-radius: 999px; background: #e5f3ff; font-size: 0.8rem; color: #0369a1; font-weight: 600; }
+
+      /* Bản đồ tổng quan trên trang home */
+      #home-map { width: 100%; height: 360px; margin: 16px 0 20px; border-radius: 10px; overflow: hidden; box-shadow: 0 8px 20px rgba(15,23,42,0.08); }
+
+      /* Responsive cho màn hình nhỏ */
+      @media (max-width: 768px) {
+        header { padding: 10px 12px; }
+        h1 { font-size: 16px; }
+        main { padding: 12px; }
+        table { min-width: 640px; font-size: 12px; }
+        th, td { padding: 6px; }
+        form.inline { display: block; margin: 4px 0; }
+        select, button { width: 100%; box-sizing: border-box; margin-top: 2px; }
+      }
+    </style>
+</head>
+<body>
+<header>
+  <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+    <h1>Hệ thống giám sát & điều khiển đèn giao thông</h1>
+    <div style="display:flex; align-items:center; gap:8px; font-size:13px;">
+      <span>👤 {{ session['user'] }}</span>
+      <a href="{{ url_for('manage_users') }}" class="btn-link" style="background:#0f766e;">Quản lý tài khoản</a>
+      <a href="{{ url_for('logout') }}" class="btn-link" style="background:#6b7280;">Đăng xuất</a>
+    </div>
+  </div>
+</header>
+<main>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="flash {{ category }}">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <!-- Bản đồ tổng quan vị trí các nút giao -->
+    <div id="home-map"></div>
+
+    <div class="table-wrapper">
+    <table>
+        <thead>
+        <tr>
+        <th>Nút giao / Kết nối</th>
+            <th>Chế độ</th>
+            <th>Tình trạng</th>
+            <th>Đèn NS</th>
+            <th>Đèn EW</th>
+            <th>Camera</th>
+            <th>Chi tiết / Map</th>
+        </tr>
+        </thead>
+        <tbody>
+        {% for n in nodes %}
+        <tr data-node-id="{{ n.node_id }}">
+          <td class="cell-info">
+            <div style="font-weight:600; color:#111827;">{{ n.intersection_name }}</div>
+            <div style="font-size:11px; color:#6b7280;">ID: {{ n.node_id }}</div>
+            <div style="font-size:11px; color:#6b7280;" class="info-conn">
+              {% if n.last_seen_sec <= 5 %}
+                Trạng thái: Online &mdash; {{ n.client_time }}
+              {% else %}
+                Trạng thái: Mất kết nối {{ n.last_seen_sec }}s
+              {% endif %}
+            </div>
+          </td>
+                <td class="cell-mode">
+                    {% if n.mode == 'AUTO' %}
+                      <span class="badge badge-mode-auto">AUTO</span>
+                    {% else %}
+                      <span class="badge badge-mode-manual">MANUAL</span>
+                    {% endif %}
+                </td>
+                <td class="cell-traffic">
+                    {% set ts = (n.traffic_status or 'NORMAL')|upper %}
+                    {% if ts == 'NORMAL' %}
+                      <span class="badge badge-traffic-normal">Lưu thông tốt</span>
+                    {% elif ts == 'BUSY' %}
+                      <span class="badge badge-traffic-busy">Đông</span>
+                    {% elif ts == 'JAM' %}
+                      <span class="badge badge-traffic-jam">Ùn tắc</span>
+                    {% elif ts == 'INCIDENT' %}
+                      <span class="badge badge-traffic-incident">Sự cố</span>
+                    {% else %}
+                      <span class="badge">{{ ts }}</span>
+                    {% endif %}
+                </td>
+                <td class="cell-ns">
+                    {% set ns = n.status.get('NS', 'UNKNOWN') %}
+                    {% set t_N = n.status.get('timer_N', 0) %}
+                    {% set t_S = n.status.get('timer_S', 0) %}
+                    <span class="badge {{ ns }}">{{ ns }}</span>
+                    <div style="font-size:11px; color:#9ca3af;">Bắc: {{ t_N }} s, Nam: {{ t_S }} s</div>
+                </td>
+                <td class="cell-ew">
+                    {% set ew = n.status.get('EW', 'UNKNOWN') %}
+                    {% set t_W = n.status.get('timer_W', 0) %}
+                    {% set t_E = n.status.get('timer_E', 0) %}
+                    <span class="badge {{ ew }}">{{ ew }}</span>
+                    <div style="font-size:11px; color:#9ca3af;">Tây: {{ t_W }} s, Đông: {{ t_E }} s</div>
+                </td>
+                <td class="cell-camera">
+                  {% set cam = n.camera or {} %}
+                  {% if cam.snapshot or cam.stream %}
+                    <span class="camera-pill">
+                      <span>●</span>
+                      <span>Online</span>
+                    </span>
+                  {% else %}
+                    <span style="font-size:11px; color:#6b7280;">Không cấu hình</span>
+                  {% endif %}
+                </td>
+                <td>
+                    <a class="btn-link" href="/node/{{ n.node_id }}">Xem map</a>
+                </td>
+            </tr>
+        {% else %}
+            <tr>
+                <td colspan="10">Chưa có node nào kết nối.</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+
+</main>
+
+<!-- Leaflet JS -->
+<script
+  src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+  crossorigin=""
+></script>
+
+<script>
+// Cập nhật bảng mỗi 1 giây bằng API JSON, không reload trang
+(function () {
+  var map = null;
+  var markersLayer = null;
+
+  function renderTrafficStatus(td, status) {
+    td.innerHTML = "";
+    var span = document.createElement('span');
+    span.classList.add('badge');
+    var s = (status || 'NORMAL').toUpperCase();
+    if (s === 'NORMAL') { span.classList.add('badge-traffic-normal'); span.textContent = 'Lưu thông tốt'; }
+    else if (s === 'BUSY') { span.classList.add('badge-traffic-busy'); span.textContent = 'Đông'; }
+    else if (s === 'JAM') { span.classList.add('badge-traffic-jam'); span.textContent = 'Ùn tắc'; }
+    else if (s === 'INCIDENT') { span.classList.add('badge-traffic-incident'); span.textContent = 'Sự cố'; }
+    else { span.textContent = s; }
+    td.appendChild(span);
+  }
+
+  function renderInfo(td, node) {
+    td.innerHTML = '';
+
+    var title = document.createElement('div');
+    title.style.fontWeight = '600';
+    title.style.color = '#111827';
+    title.textContent = node.intersection_name || node.node_id;
+
+    var sub = document.createElement('div');
+    sub.style.fontSize = '11px';
+    sub.style.color = '#6b7280';
+    sub.textContent = 'ID: ' + node.node_id;
+
+    var info = document.createElement('div');
+    info.style.fontSize = '11px';
+    info.style.color = '#6b7280';
+    var last = typeof node.last_seen_sec === 'number' ? node.last_seen_sec : null;
+    if (last !== null && last <= 5) {
+      info.innerHTML = 'Trạng thái: Online &mdash; ' + (node.client_time || '-');
+    } else if (last !== null) {
+      info.textContent = 'Trạng thái: Mất kết nối ' + last + 's';
+    } else {
+      info.textContent = 'Trạng thái: Không rõ';
+    }
+
+    td.appendChild(title);
+    td.appendChild(sub);
+    td.appendChild(info);
+  }
+
+  function renderMode(td, mode) {
+    td.innerHTML = '';
+    var span = document.createElement('span');
+    span.classList.add('badge');
+    if (mode === 'MANUAL') { span.classList.add('badge-mode-manual'); span.textContent = 'MANUAL'; }
+    else { span.classList.add('badge-mode-auto'); span.textContent = 'AUTO'; }
+    td.appendChild(span);
+  }
+
+  function renderLights(td, axis, status) {
+    var color = (status[axis] || 'UNKNOWN').toUpperCase();
+    var tN = status.timer_N || 0;
+    var tS = status.timer_S || 0;
+    var tE = status.timer_E || 0;
+    var tW = status.timer_W || 0;
+
+    td.innerHTML = '';
+    var span = document.createElement('span');
+    span.classList.add('badge');
+    span.classList.add(color);
+    span.textContent = color;
+    td.appendChild(span);
+
+    var info = document.createElement('div');
+    info.style.fontSize = '11px';
+    info.style.color = '#9ca3af';
+    if (axis === 'NS') {
+      info.textContent = 'Bắc: ' + tN + ' s, Nam: ' + tS + ' s';
+    } else {
+      info.textContent = 'Tây: ' + tW + ' s, Đông: ' + tE + ' s';
+    }
+    td.appendChild(info);
+  }
+
+  function renderCamera(td, cam) {
+    td.innerHTML = '';
+    cam = cam || {};
+    if (cam.snapshot || cam.stream) {
+      var pill = document.createElement('span');
+      pill.className = 'camera-pill';
+      var dot = document.createElement('span');
+      dot.textContent = '●';
+      var text = document.createElement('span');
+      text.textContent = 'Online';
+      pill.appendChild(dot);
+      pill.appendChild(text);
+      td.appendChild(pill);
+    } else {
+      var span = document.createElement('span');
+      span.style.fontSize = '11px';
+      span.style.color = '#6b7280';
+      span.textContent = 'Không cấu hình';
+      td.appendChild(span);
+    }
+  }
+
+  function refreshTable() {
+    fetch('/api/nodes')
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (nodes) {
+        if (!Array.isArray(nodes)) return;
+        var tbody = document.querySelector('table tbody');
+        if (!tbody) return;
+
+        // Xây lại toàn bộ tbody theo dữ liệu mới để luôn realtime cả khi node mới xuất hiện.
+        tbody.innerHTML = '';
+
+        if (!nodes.length) {
+          var trEmpty = document.createElement('tr');
+          var tdEmpty = document.createElement('td');
+          tdEmpty.colSpan = 7;
+          tdEmpty.textContent = 'Chưa có node nào kết nối.';
+          trEmpty.appendChild(tdEmpty);
+          tbody.appendChild(trEmpty);
+        } else {
+          nodes.forEach(function (n) {
+            var tr = document.createElement('tr');
+            tr.setAttribute('data-node-id', n.node_id);
+
+            var tdInfo = document.createElement('td');
+            tdInfo.className = 'cell-info';
+            renderInfo(tdInfo, n);
+            tr.appendChild(tdInfo);
+
+            var tdMode = document.createElement('td');
+            tdMode.className = 'cell-mode';
+            renderMode(tdMode, n.mode);
+            tr.appendChild(tdMode);
+
+            var tdTraffic = document.createElement('td');
+            tdTraffic.className = 'cell-traffic';
+            renderTrafficStatus(tdTraffic, n.traffic_status);
+            tr.appendChild(tdTraffic);
+
+            var tdNS = document.createElement('td');
+            tdNS.className = 'cell-ns';
+            renderLights(tdNS, 'NS', n.status || {});
+            tr.appendChild(tdNS);
+
+            var tdEW = document.createElement('td');
+            tdEW.className = 'cell-ew';
+            renderLights(tdEW, 'EW', n.status || {});
+            tr.appendChild(tdEW);
+
+            var tdCam = document.createElement('td');
+            tdCam.className = 'cell-camera';
+            renderCamera(tdCam, n.camera || {});
+            tr.appendChild(tdCam);
+
+            var tdDetail = document.createElement('td');
+            var link = document.createElement('a');
+            link.className = 'btn-link';
+            link.href = '/node/' + encodeURIComponent(n.node_id);
+            link.textContent = 'Xem map';
+            tdDetail.appendChild(link);
+            tr.appendChild(tdDetail);
+
+            tbody.appendChild(tr);
+          });
+        }
+
+        // Cập nhật bản đồ tổng quan
+        var mapEl = document.getElementById('home-map');
+        if (mapEl && typeof L !== 'undefined') {
+          if (!map) {
+            map = L.map('home-map').setView([16.047, 108.206], 5); // zoom tổng thể Việt Nam
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              maxZoom: 19,
+              attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+          }
+
+          if (markersLayer) {
+            markersLayer.clearLayers();
+          } else {
+            markersLayer = L.layerGroup().addTo(map);
+          }
+
+          var bounds = [];
+          nodes.forEach(function (n) {
+            var coords = n.coords || {};
+            var lat = coords.lat ?? coords.latitude;
+            var lon = coords.lon ?? coords.longitude;
+            if (typeof lat === 'number' && typeof lon === 'number' && !isNaN(lat) && !isNaN(lon)) {
+              var marker = L.marker([lat, lon]);
+
+              // Tooltip hiển thị trạng thái cơ bản khi di chuột
+              var name = n.intersection_name || n.node_id;
+              var mode = (n.mode || 'AUTO').toUpperCase();
+              var tsCode = (n.traffic_status || 'NORMAL').toUpperCase();
+              var tsText = 'Không rõ';
+              if (tsCode === 'NORMAL') tsText = 'Lưu thông tốt';
+              else if (tsCode === 'BUSY') tsText = 'Đông';
+              else if (tsCode === 'JAM') tsText = 'Ùn tắc';
+              else if (tsCode === 'INCIDENT') tsText = 'Sự cố';
+
+              var st = n.status || {};
+              var ns = (st.NS || '-');
+              var ew = (st.EW || '-');
+
+              var tip = '<div style="font-size:12px; line-height:1.4">'
+                + '<strong>' + name + '</strong><br>'
+                + 'ID: ' + n.node_id + '<br>'
+                + 'Chế độ: ' + mode + '<br>'
+                + 'Tình trạng: ' + tsText + '<br>'
+                + 'Đèn NS: ' + ns + ' / EW: ' + ew
+                + '</div>';
+
+              marker.bindTooltip(tip, {direction: 'top', offset: [0, -8], sticky: true});
+
+              // Khi click vào marker thì chuyển sang trang chi tiết / xem map
+              var nodeId = n.node_id;
+              marker.on('click', function () {
+                window.location.href = '/node/' + encodeURIComponent(nodeId);
+              });
+
+              markersLayer.addLayer(marker);
+              bounds.push([lat, lon]);
+            }
+          });
+
+          if (bounds.length === 1) {
+            map.setView(bounds[0], 16);
+          } else if (bounds.length > 1) {
+            map.fitBounds(bounds, { padding: [20, 20] });
+          }
+        }
+      })
+      .catch(function () {});
+  }
+
+  setInterval(refreshTable, 1000);
+})();
+</script>
+
+</body>
+</html>

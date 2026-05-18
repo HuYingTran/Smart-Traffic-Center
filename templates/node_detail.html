@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ node.intersection_name or node.node_id }}</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f3f4f6; color: #111827; margin: 0; padding: 0; }
+        header { background: linear-gradient(90deg,#0ea5e9,#2563eb); color: white; padding: 10px 20px; box-shadow: 0 1px 4px rgba(15,23,42,0.15); }
+        header .header-inner { display: flex; align-items: center; justify-content: space-between; }
+        h1 { margin: 0; font-size: 18px; }
+        main { padding: 20px; max-width: 1200px; margin: 0 auto; }
+        a { color: #1e88e5; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        .info { margin-bottom: 20px; background:#ffffff; padding:16px 18px; border-radius:8px; box-shadow:0 8px 20px rgba(15,23,42,0.08); }
+        .badge { padding: 3px 8px; border-radius: 999px; color: white; font-size: 12px; }
+        .badge-auto { background-color: #22c55e; }
+        .badge-ai { background-color: #0ea5e9; }
+        .badge-manual { background-color: #f97316; }
+        .badge-traffic-normal { background: #22c55e; }
+        .badge-traffic-busy { background: #eab308; }
+        .badge-traffic-jam { background: #ef4444; }
+        .badge-traffic-incident { background: #6366f1; }
+
+        /* Sơ đồ nút giao dạng map đơn giản */
+        .map-container { margin-top: 10px; display: flex; justify-content: center; }
+        .intersection {
+            position: relative;
+            width: 320px;
+            height: 320px;
+            background: #d4d4d4;
+            border-radius: 10px;
+        }
+        .road-vertical, .road-horizontal {
+            position: absolute;
+            background: #4b5563;
+        }
+        /* Đường 2 chiều, 2 làn: làm đường rộng hơn và thêm vạch giữa */
+        .road-vertical {
+            width: 110px;
+            height: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        .road-horizontal {
+            height: 110px;
+            width: 100%;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+        .lane-divider-vertical,
+        .lane-divider-horizontal {
+            position: absolute;
+            background-image: repeating-linear-gradient(
+                to bottom,
+                #e5e7eb 0px,
+                #e5e7eb 4px,
+                transparent 4px,
+                transparent 10px
+            );
+            opacity: 0.9;
+        }
+        .lane-divider-vertical {
+            width: 4px;
+            height: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        .lane-divider-horizontal {
+            height: 4px;
+            width: 100%;
+            top: 50%;
+            transform: translateY(-50%);
+            background-image: repeating-linear-gradient(
+                to right,
+                #e5e7eb 0px,
+                #e5e7eb 4px,
+                transparent 4px,
+                transparent 10px
+            );
+        }
+        /* Một cột đèn với 3 bóng (đỏ, vàng, xanh) */
+        .light-column {
+            position: absolute;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .bulb {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: 2px solid #212121;
+            background: #616161; /* off */
+        }
+        .bulb.on.RED { background: #e53935; }
+        .bulb.on.YELLOW { background: #fdd835; }
+        .bulb.on.GREEN { background: #43a047; }
+
+        /* Vị trí 4 cột đèn quanh nút giao - đặt một bên làn đường */
+        /* Hướng Bắc/Nam: trụ đèn nằm ngang, vuông góc với đường dọc */
+        .col-north {
+            top: 20px;
+            left: 65%;
+            transform: translateX(-50%);
+            width: 104px;
+            height: 36px;
+            flex-direction: row;
+        }
+        .col-south {
+            bottom: 20px;
+            left: 35%;
+            transform: translateX(-50%);
+            width: 104px;
+            height: 36px;
+            flex-direction: row;
+        }
+        /* Hướng Đông/Tây: trụ đèn thẳng đứng, vuông góc với đường ngang */
+        .col-west  {
+            left: 20px;
+            top: 35%;
+            transform: translateY(-50%);
+            width: 36px;
+            height: 104px;
+            flex-direction: column;
+        }
+        .col-east  {
+            right: 20px;
+            top: 65%;
+            transform: translateY(-50%);
+            width: 36px;
+            height: 104px;
+            flex-direction: column;
+        }
+
+        /* Số đếm cho mỗi hướng - kiểu LED 7 thanh */
+        .countdown {
+            position: absolute;
+            font-family: "Courier New", monospace;
+            font-size: 26px;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 4px;
+            letter-spacing: 2px;
+        }
+        .countdown-red {
+            color: #f97373;
+            background: #200000;
+            box-shadow: 0 0 6px rgba(248,113,113,0.7);
+            text-shadow: 0 0 6px rgba(248,113,113,0.9);
+        }
+        .countdown-yellow {
+            color: #fde047;
+            background: #221a00;
+            box-shadow: 0 0 6px rgba(250,204,21,0.7);
+            text-shadow: 0 0 6px rgba(250,204,21,0.9);
+        }
+        .countdown-green {
+            color: #22c55e;
+            background: #001f0a;
+            box-shadow: 0 0 6px rgba(34,197,94,0.7);
+            text-shadow: 0 0 6px rgba(34,197,94,0.9);
+        }
+        /* Đặt số đếm cân đối, nằm sâu hơn vào gần trung tâm giao lộ */
+        .countdown-north { top: 60px; left: 50%; transform: translateX(-50%); }
+        .countdown-south { bottom: 60px; left: 50%; transform: translateX(-50%); }
+        .countdown-west  { left: 60px; top: 50%; transform: translateY(-50%); }
+        .countdown-east  { right: 60px; top: 50%; transform: translateY(-50%); }
+
+        /* Nhãn tên hướng đi */
+        .dir-label {
+            position: absolute;
+            color: #0ea5e9; /* xanh nước biển */
+            font-weight: bold;
+            text-shadow: none;
+            background: rgba(255,255,255,0.9);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+        .dir-label-north { top: 0; left: 50%; transform: translateX(-50%); }
+        .dir-label-south { bottom: 0; left: 50%; transform: translateX(-50%); }
+        .dir-label-west  { left: -24px; top: 50%; transform: translateY(-50%) rotate(-90deg); transform-origin: center center; }
+        .dir-label-east  { right: -30px; top: 50%; transform: translateY(-50%) rotate(90deg); transform-origin: center center; }
+
+        .panel { margin-top: 20px; background: #ffffff; padding: 15px; border-radius: 8px; box-shadow: 0 8px 20px rgba(15,23,42,0.08); }
+        form.inline { display: inline-block; margin-right: 10px; }
+        select, button { padding: 4px 6px; }
+
+        /* Hàng trên: sơ đồ + thông tin */
+        .top-layout {
+            display: flex;
+            gap: 20px;
+            align-items: flex-start;
+            margin-top: 16px;
+            margin-bottom: 10px;
+        }
+        .top-left {
+            flex: 0 0 auto;
+        }
+        .top-right {
+            flex: 1;
+            min-width: 0;
+        }
+
+        /* Bố cục dưới: camera full chiều ngang, bản đồ OSM bên dưới */
+        .layout {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            align-items: stretch;
+            margin-top: 12px;
+        }
+        .layout-left {
+            width: 100%;
+            min-width: 0;
+        }
+        .layout-right {
+            width: 100%;
+            max-width: 100%;
+        }
+
+        .camera-panel {
+            margin-top: 10px;
+            width: 100%;
+            margin-left: 0;
+            margin-right: 0;
+        }
+        .camera-panel .video-embed,
+        .camera-panel video,
+        .camera-panel img {
+            max-height: 200px;
+        }
+
+        .camera-list {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+            margin-top: 6px;
+        }
+        .camera-item {
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            padding: 6px;
+            background: #f9fafb;
+        }
+
+        /* Nhóm nút cấu hình trên header */
+        .settings-group {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .settings-btn {
+            background: rgba(255,255,255,0.10);
+            border-radius: 999px;
+            border: 1px solid rgba(255,255,255,0.5);
+            color: #e5e7eb;
+            min-width: 32px;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+            box-shadow: 0 1px 3px rgba(15,23,42,0.3);
+        }
+        .settings-btn span { font-size: 18px; line-height: 1; }
+        .settings-btn:hover {
+            background: rgba(255,255,255,0.18);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 10px rgba(15,23,42,0.4);
+        }
+        .settings-btn-text {
+            padding: 0 12px;
+            font-size: 13px;
+            font-weight: 500;
+            color: #1d4ed8;
+            background: #f9fafb;
+            border-color: #93c5fd;
+            box-shadow: 0 1px 3px rgba(15,23,42,0.15);
+        }
+        .settings-btn-text:hover {
+            background: #e0f2fe;
+            color: #1d4ed8;
+        }
+
+        /* Popup cấu hình (modal) */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(15,23,42,0.45);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 10000; /* cao hơn các lớp Leaflet */
+        }
+        .modal-backdrop.show { display: flex; }
+        .modal {
+            background: #ffffff;
+            border-radius: 10px;
+            padding: 18px 20px;
+            width: 360px;
+            max-width: 90vw;
+            box-shadow: 0 18px 45px rgba(15,23,42,0.35);
+            z-index: 10001;
+        }
+        .modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }
+        .modal-title {
+            font-size: 16px;
+            font-weight: 600;
+            margin: 0;
+        }
+        .modal-close {
+            cursor: pointer;
+            border: none;
+            background: transparent;
+            font-size: 18px;
+            line-height: 1;
+        }
+        .modal body { margin: 0; }
+        .modal form label { display: block; margin-top: 8px; font-size: 13px; }
+        .modal form input, .modal form select {
+            width: 100%;
+            padding: 5px 6px;
+            margin-top: 3px;
+            border-radius: 5px;
+            border: 1px solid #d4d4d8;
+            font-size: 13px;
+            box-sizing: border-box;
+        }
+        .modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: 14px;
+        }
+        .btn-secondary {
+            background: #e5e7eb;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            padding: 5px 10px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .btn-primary {
+            background: #2563eb;
+            border: 1px solid #1d4ed8;
+            color: #ffffff;
+            border-radius: 6px;
+            padding: 5px 12px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+
+        .video-embed {
+            position: relative;
+            width: 100%;
+            padding-bottom: 56.25%; /* 16:9 */
+            background: #000;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+        .video-embed iframe {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            border: 0;
+        }
+
+        /* Responsive cho màn hình nhỏ */
+        @media (max-width: 768px) {
+            header { padding: 8px 12px; }
+            h1 { font-size: 15px; }
+            main { padding: 12px; }
+            .top-layout { flex-direction: column; }
+            .layout-right { width: 100%; max-width: 100%; margin-top: 16px; }
+            .map-container { justify-content: center; }
+        }
+    </style>
+        {% if node.coords %}
+        <!-- Leaflet CSS cho bản đồ OpenStreetMap -->
+        <link
+            rel="stylesheet"
+            href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+            integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+            crossorigin=""
+        />
+        <style>
+            #osm-map { width: 100%; height: 340px; margin-top: 16px; border-radius: 6px; overflow: hidden; }
+        </style>
+        {% endif %}
+</head>
+<body>
+<header>
+    <div class="header-inner">
+        <h1>Chi tiết nút giao {{ node.intersection_name or node.node_id }}</h1>
+        <div class="settings-group">
+            <a href="{{ url_for('index') }}" class="settings-btn settings-btn-text" style="text-decoration:none;">Trang chính</a>
+            <a href="{{ url_for('manage_users') }}" class="settings-btn settings-btn-text" style="text-decoration:none;">QL tài khoản</a>
+            <button type="button" class="settings-btn settings-btn-text" id="open-info" title="Sửa thông tin nút giao">
+                Thông tin nút
+            </button>
+            <button type="button" class="settings-btn settings-btn-text" id="open-control" title="Sửa chế độ & chu kỳ đèn">
+                Chế độ / Chu kỳ
+            </button>
+            <button type="button" class="settings-btn" id="open-camera" title="Cấu hình camera">
+                <span>📷</span>
+            </button>
+        </div>
+    </div>
+</header>
+<main>
+    <a href="/">&laquo; Quay lại danh sách</a>
+
+    {# Màu từng cột đèn (ưu tiên theo 4 hướng, fallback về NS/EW nếu cần) #}
+    {% set n_col = node.status.get('N', node.status.get('NS', 'UNKNOWN')) %}
+    {% set s_col = node.status.get('S', node.status.get('NS', 'UNKNOWN')) %}
+    {% set e_col = node.status.get('E', node.status.get('EW', 'UNKNOWN')) %}
+    {% set w_col = node.status.get('W', node.status.get('EW', 'UNKNOWN')) %}
+    {% set t_N = node.status.get('timer_N', 0) %}
+    {% set t_S = node.status.get('timer_S', 0) %}
+    {% set t_E = node.status.get('timer_E', 0) %}
+    {% set t_W = node.status.get('timer_W', 0) %}
+
+    <div class="top-layout">
+        <div class="top-left">
+            <!-- Sơ đồ 4 cột đèn -->
+            <div class="map-container" style="margin-top:0; margin-bottom:0;">
+                <div class="intersection">
+                    <div class="road-vertical"></div>
+                    <div class="road-horizontal"></div>
+                    <div class="lane-divider-vertical"></div>
+                    <div class="lane-divider-horizontal"></div>
+
+                    <!-- Nhãn tên các hướng đi -->
+                    <div class="dir-label dir-label-north">{{ dirs.N }}</div>
+                    <div class="dir-label dir-label-south">{{ dirs.S }}</div>
+                    <div class="dir-label dir-label-west">{{ dirs.W }}</div>
+                    <div class="dir-label dir-label-east">{{ dirs.E }}</div>
+
+                    <!-- Bốn cột đèn, mỗi cột 3 bóng; màu sáng theo NS/EW -->
+                    <div class="light-column col-north">
+                        <div class="bulb {% if n_col == 'RED' %}on RED{% endif %}"></div>
+                        <div class="bulb {% if n_col == 'YELLOW' %}on YELLOW{% endif %}"></div>
+                        <div class="bulb {% if n_col == 'GREEN' %}on GREEN{% endif %}"></div>
+                    </div>
+                    <div class="light-column col-south">
+                        <div class="bulb {% if s_col == 'RED' %}on RED{% endif %}"></div>
+                        <div class="bulb {% if s_col == 'YELLOW' %}on YELLOW{% endif %}"></div>
+                        <div class="bulb {% if s_col == 'GREEN' %}on GREEN{% endif %}"></div>
+                    </div>
+                    <div class="light-column col-west">
+                        <div class="bulb {% if w_col == 'RED' %}on RED{% endif %}"></div>
+                        <div class="bulb {% if w_col == 'YELLOW' %}on YELLOW{% endif %}"></div>
+                        <div class="bulb {% if w_col == 'GREEN' %}on GREEN{% endif %}"></div>
+                    </div>
+                    <div class="light-column col-east">
+                        <div class="bulb {% if e_col == 'RED' %}on RED{% endif %}"></div>
+                        <div class="bulb {% if e_col == 'YELLOW' %}on YELLOW{% endif %}"></div>
+                        <div class="bulb {% if e_col == 'GREEN' %}on GREEN{% endif %}"></div>
+                    </div>
+
+                    <!-- Số đếm cho từng cột -->
+                    <div class="countdown countdown-north">{{ t_N }}</div>
+                    <div class="countdown countdown-south">{{ t_S }}</div>
+                    <div class="countdown countdown-west">{{ t_W }}</div>
+                    <div class="countdown countdown-east">{{ t_E }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="top-right">
+            <div class="info">
+                <p><b>Tên nút giao:</b> {{ node.intersection_name }}</p>
+                <p><b>Địa chỉ kết nối:</b> {{ node.addr }}</p>
+                <p><b>Thời gian client gửi:</b> {{ node.client_time }}</p>
+                {% if node.coords %}
+                    {% set lat = node.coords.lat or node.coords['lat'] %}
+                    {% set lon = node.coords.lon or node.coords['lon'] %}
+                    <p><b>Tọa độ:</b> {{ lat }}, {{ lon }}</p>
+                {% endif %}
+                {% set mode_txt = node.mode or '-' %}
+                <p><b>Chế độ:</b>
+                    <span class="badge
+                        {% if mode_txt == 'AUTO' %}badge-auto
+                        {% elif mode_txt == 'MANUAL' %}badge-manual
+                        {% elif mode_txt == 'AI' %}badge-ai
+                        {% endif %}">
+                        {{ mode_txt }}
+                    </span>
+                </p>
+
+                {% set cyc = node.cycle or {} %}
+                {% if cyc %}
+                    <p><b>Chu kỳ đèn:</b>
+                        NS xanh
+                        {{ cyc.ns_green or (cyc['ns_green'] if 'ns_green' in cyc else '-') }}s,
+                        NS vàng
+                        {{ cyc.ns_yellow or (cyc['ns_yellow'] if 'ns_yellow' in cyc else '-') }}s,
+                        EW xanh
+                        {{ cyc.ew_green or (cyc['ew_green'] if 'ew_green' in cyc else '-') }}s,
+                        EW vàng
+                        {{ cyc.ew_yellow or (cyc['ew_yellow'] if 'ew_yellow' in cyc else '-') }}s
+                    </p>
+                {% endif %}
+                <div class="mt-1">
+                    <strong>Tình trạng giao thông:</strong>
+                    {% set ts = (node.traffic_status or 'NORMAL')|upper %}
+                    {% if ts == 'NORMAL' %}
+                        <span class="badge badge-traffic-normal">Lưu thông tốt</span>
+                    {% elif ts == 'BUSY' %}
+                        <span class="badge badge-traffic-busy">Đông</span>
+                    {% elif ts == 'JAM' %}
+                        <span class="badge badge-traffic-jam">Ùn tắc</span>
+                    {% elif ts == 'INCIDENT' %}
+                        <span class="badge badge-traffic-incident">Sự cố</span>
+                    {% else %}
+                        <span class="badge bg-secondary">{{ ts }}</span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="layout">
+        <div class="layout-left">
+            {% set cam_list = node.cameras or [] %}
+            {% if not cam_list and node.camera %}
+                {% set cam_list = [node.camera] %}
+            {% endif %}
+            {% if node.mode == 'MANUAL' %}
+            <div class="panel" style="margin-top: 10px;">
+                <h3>Điều khiển tay 4 cột (MANUAL)</h3>
+                <form method="post" action="/node/{{ node.node_id }}/set" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
+                    <div style="min-width: 120px;">
+                        <label for="N_manual" style="font-size: 13px;">Cột Bắc (N)</label>
+                        <select id="N_manual" name="N" style="width: 100%; padding: 4px 6px;">
+                            <option value="RED" {% if n_col == 'RED' %}selected{% endif %}>Đỏ</option>
+                            <option value="YELLOW" {% if n_col == 'YELLOW' %}selected{% endif %}>Vàng</option>
+                            <option value="GREEN" {% if n_col == 'GREEN' %}selected{% endif %}>Xanh</option>
+                        </select>
+                    </div>
+                    <div style="min-width: 120px;">
+                        <label for="S_manual" style="font-size: 13px;">Cột Nam (S)</label>
+                        <select id="S_manual" name="S" style="width: 100%; padding: 4px 6px;">
+                            <option value="RED" {% if s_col == 'RED' %}selected{% endif %}>Đỏ</option>
+                            <option value="YELLOW" {% if s_col == 'YELLOW' %}selected{% endif %}>Vàng</option>
+                            <option value="GREEN" {% if s_col == 'GREEN' %}selected{% endif %}>Xanh</option>
+                        </select>
+                    </div>
+                    <div style="min-width: 120px;">
+                        <label for="E_manual" style="font-size: 13px;">Cột Đông (E)</label>
+                        <select id="E_manual" name="E" style="width: 100%; padding: 4px 6px;">
+                            <option value="RED" {% if e_col == 'RED' %}selected{% endif %}>Đỏ</option>
+                            <option value="YELLOW" {% if e_col == 'YELLOW' %}selected{% endif %}>Vàng</option>
+                            <option value="GREEN" {% if e_col == 'GREEN' %}selected{% endif %}>Xanh</option>
+                        </select>
+                    </div>
+                    <div style="min-width: 120px;">
+                        <label for="W_manual" style="font-size: 13px;">Cột Tây (W)</label>
+                        <select id="W_manual" name="W" style="width: 100%; padding: 4px 6px;">
+                            <option value="RED" {% if w_col == 'RED' %}selected{% endif %}>Đỏ</option>
+                            <option value="YELLOW" {% if w_col == 'YELLOW' %}selected{% endif %}>Vàng</option>
+                            <option value="GREEN" {% if w_col == 'GREEN' %}selected{% endif %}>Xanh</option>
+                        </select>
+                    </div>
+                    <div>
+                        <button type="submit" class="btn-primary">Gửi lệnh</button>
+                    </div>
+                </form>
+                <p style="font-size: 12px; color:#6b7280; margin-top:6px;">Chỉ sử dụng khi chế độ đang là MANUAL. Mỗi cột có thể chọn màu độc lập.</p>
+            </div>
+            {% endif %}
+            {% if cam_list %}
+            <div class="panel camera-panel">
+                <h3>Camera giám sát</h3>
+                <div class="camera-list">
+                    {% for cam in cam_list %}
+                        {% set cname = cam.name or cam['name'] if 'name' in cam else 'Camera ' ~ loop.index %}
+                        <div class="camera-item">
+                            <strong style="font-size: 13px;">{{ cname }}</strong>
+                            {% if cam.stream %}
+                                {% set stream = cam.stream %}
+                                {% if 'youtube.com' in stream or 'youtu.be' in stream %}
+                                    {% if 'watch?v=' in stream %}
+                                        {% set embed_url = stream.replace('watch?v=', 'embed/') %}
+                                    {% else %}
+                                        {% set embed_url = stream %}
+                                    {% endif %}
+                                    <div class="video-embed" style="margin-top:4px;">
+                                        <iframe
+                                            src="{{ embed_url }}"
+                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                            allowfullscreen
+                                            loading="lazy"
+                                        ></iframe>
+                                    </div>
+                                {% else %}
+                                    <video controls autoplay muted playsinline style="max-height:200px; width:100%; background:#000; margin-top:4px;">
+                                        <source src="{{ cam.stream }}" />
+                                    </video>
+                                {% endif %}
+                            {% elif cam.snapshot %}
+                                <img class="cam-snapshot" src="{{ cam.snapshot }}" alt="Camera snapshot"
+                                     style="max-height:200px; width:100%; object-fit:contain; background:#000; margin-top:4px;" />
+                            {% else %}
+                                <div style="font-size:12px; color:#6b7280; margin-top:4px;">Chưa cấu hình URL cho camera này.</div>
+                            {% endif %}
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="layout-right">
+            {% if node.coords %}
+            <!-- Bản đồ OpenStreetMap hiển thị vị trí nút giao -->
+            <div id="osm-map"></div>
+
+            <script
+                 src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+                 integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+                 crossorigin=""
+            ></script>
+            <script>
+                (function () {
+                    var lat = {{ lat|default(0) }};
+                    var lon = {{ lon|default(0) }};
+                    if (!lat && !lon) { return; }
+
+                    var map = L.map('osm-map').setView([lat, lon], 13);
+
+                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        maxZoom: 19,
+                        attribution: '&copy; OpenStreetMap contributors'
+                    }).addTo(map);
+
+                    // Thước tỷ lệ bản đồ (tỉ lệ mét/km)
+                    L.control.scale({ metric: true, imperial: false }).addTo(map);
+
+                    L.marker([lat, lon]).addTo(map)
+                        .bindPopup({{ node.intersection_name|tojson }});
+                })();
+            </script>
+            {% endif %}
+        </div>
+    </div>
+</main>
+
+<!-- Popup cấu hình thông tin nút giao -->
+<div class="modal-backdrop" id="info-modal">
+    <div class="modal" onclick="event.stopPropagation();">
+        <div class="modal-header">
+            <h2 class="modal-title">Thông tin nút giao</h2>
+            <button type="button" class="modal-close" id="close-info">×</button>
+        </div>
+        <form method="post" action="/node/{{ node.node_id }}/settings">
+            <label for="intersection_name">Tên nút giao</label>
+            <input id="intersection_name" name="intersection_name" type="text" value="{{ node.intersection_name }}" />
+
+            <label for="intersection_type">Loại nút giao</label>
+            {% set itype = node.intersection_type or 'CROSS_4' %}
+            <select id="intersection_type" name="intersection_type">
+                <option value="CROSS_4" {% if itype == 'CROSS_4' %}selected{% endif %}>Ngã tư 4 ngả</option>
+                <option value="ROUND_5" {% if itype == 'ROUND_5' %}selected{% endif %}>Vòng xuyến 5 ngả</option>
+            </select>
+
+            <label for="dir_N">Tên hướng Bắc (N)</label>
+            <input id="dir_N" name="dir_N" type="text" value="{{ dirs.N }}" />
+
+            <label for="dir_S">Tên hướng Nam (S)</label>
+            <input id="dir_S" name="dir_S" type="text" value="{{ dirs.S }}" />
+
+            <label for="dir_E">Tên hướng Đông (E)</label>
+            <input id="dir_E" name="dir_E" type="text" value="{{ dirs.E }}" />
+
+            <label for="dir_W">Tên hướng Tây (W)</label>
+            <input id="dir_W" name="dir_W" type="text" value="{{ dirs.W }}" />
+
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" id="cancel-info">Hủy</button>
+                <button type="submit" class="btn-primary">Lưu</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Popup cấu hình chế độ & chu kỳ đèn -->
+<div class="modal-backdrop" id="control-modal">
+    <div class="modal" onclick="event.stopPropagation();">
+        <div class="modal-header">
+            <h2 class="modal-title">Chế độ & chu kỳ đèn</h2>
+            <button type="button" class="modal-close" id="close-control">×</button>
+        </div>
+        <form method="post" action="/node/{{ node.node_id }}/control">
+            <label for="mode_ctrl">Chế độ điều khiển</label>
+            <select id="mode_ctrl" name="mode">
+                <option value="">(Giữ nguyên)</option>
+                <option value="MANUAL" {% if node.mode == 'MANUAL' %}selected{% endif %}>MANUAL (đk các đèn bằng tay)</option>
+                <option value="AUTO" {% if node.mode == 'AUTO' %}selected{% endif %}>AUTO (chạy theo chu kỳ được set)</option>
+                <option value="AI" {% if node.mode == 'AI' %}selected{% endif %}>AI (đk bằng AI)</option>
+            </select>
+
+            {% set cyc = node.cycle or {} %}
+            <label for="ns_green">NS xanh (giây)</label>
+            <input id="ns_green" name="ns_green" type="number" min="1" value="{{ cyc.ns_green or cyc['ns_green'] if cyc.ns_green is defined or 'ns_green' in cyc else '' }}" />
+
+            <label for="ns_yellow">NS vàng (giây)</label>
+            <input id="ns_yellow" name="ns_yellow" type="number" min="1" value="{{ cyc.ns_yellow or cyc['ns_yellow'] if cyc.ns_yellow is defined or 'ns_yellow' in cyc else '' }}" />
+
+            <label for="ew_green">EW xanh (giây)</label>
+            <input id="ew_green" name="ew_green" type="number" min="1" value="{{ cyc.ew_green or cyc['ew_green'] if cyc.ew_green is defined or 'ew_green' in cyc else '' }}" />
+
+            <label for="ew_yellow">EW vàng (giây)</label>
+            <input id="ew_yellow" name="ew_yellow" type="number" min="1" value="{{ cyc.ew_yellow or cyc['ew_yellow'] if cyc.ew_yellow is defined or 'ew_yellow' in cyc else '' }}" />
+
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" id="cancel-control">Hủy</button>
+                <button type="submit" class="btn-primary">Lưu</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Popup cấu hình camera -->
+<div class="modal-backdrop" id="camera-modal">
+    <div class="modal" onclick="event.stopPropagation();">
+        <div class="modal-header">
+            <h2 class="modal-title">Cấu hình camera</h2>
+            <button type="button" class="modal-close" id="close-camera">×</button>
+        </div>
+        <form method="post" action="/node/{{ node.node_id }}/camera">
+            {% set cam_list = node.cameras or [] %}
+            {% if not cam_list and node.camera %}
+                {% set cam_list = [node.camera] %}
+            {% endif %}
+
+            <div id="camera-rows">
+                {% for cam in cam_list %}
+                <div class="camera-row" style="border:1px solid #e5e7eb; border-radius:6px; padding:8px; margin-top:8px;">
+                    {% set cname = cam.name or cam['name'] if 'name' in cam else '' %}
+                    <label>Tên camera</label>
+                    <input name="cam_name" type="text" value="{{ cname }}" />
+
+                    <label>URL snapshot</label>
+                    <input name="cam_snapshot" type="text" value="{{ cam.snapshot or cam['snapshot'] if cam.snapshot is defined or 'snapshot' in cam else '' }}" />
+
+                    <label>URL stream</label>
+                    <input name="cam_stream" type="text" value="{{ cam.stream or cam['stream'] if cam.stream is defined or 'stream' in cam else '' }}" />
+                </div>
+                {% endfor %}
+
+                {# Hàng trống để thêm camera mới #}
+                <div class="camera-row" style="border:1px dashed #cbd5f5; border-radius:6px; padding:8px; margin-top:8px;">
+                    <label>Tên camera</label>
+                    <input name="cam_name" type="text" />
+
+                    <label>URL snapshot</label>
+                    <input name="cam_snapshot" type="text" />
+
+                    <label>URL stream</label>
+                    <input name="cam_stream" type="text" />
+                </div>
+            </div>
+
+            <div style="margin-top:8px; text-align:right;">
+                <button type="button" class="btn-secondary" id="add-camera-row">+ Thêm camera</button>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" id="cancel-camera">Hủy</button>
+                <button type="submit" class="btn-primary">Lưu</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    // Cập nhật trạng thái node mỗi 1 giây mà không reload trang (tránh nhấp nháy bản đồ)
+    (function () {
+        const nodeId = {{ node.node_id|tojson }};
+
+        function updateStatus() {
+            fetch(`/api/node/${nodeId}/status`)
+                .then(r => r.ok ? r.json() : null)
+                .then(data => {
+                    if (!data) return;
+
+                    // Cập nhật text thời gian client gửi
+                    const infoDiv = document.querySelector('.info');
+                    if (infoDiv && data.client_time) {
+                        const pList = infoDiv.querySelectorAll('p');
+                        if (pList.length >= 3) {
+                            pList[2].innerHTML = `<b>Thời gian client gửi:</b> ${data.client_time}`;
+                        }
+                    }
+
+                    const status = data.status || {};
+                    // Màu theo từng cột, fallback về NS/EW nếu chưa có
+                    const nCol = status.N || status.NS || 'UNKNOWN';
+                    const sCol = status.S || status.NS || nCol;
+                    const eCol = status.E || status.EW || 'UNKNOWN';
+                    const wCol = status.W || status.EW || eCol;
+                    const tN = status.timer_N ?? 0;
+                    const tS = status.timer_S ?? 0;
+                    const tE = status.timer_E ?? 0;
+                    const tW = status.timer_W ?? 0;
+
+                    // Nếu node đang ở chế độ MANUAL thì không hiển thị đếm lùi (để "-")
+                    const mode = (data.mode || '').toUpperCase();
+                    const showCountdown = mode !== 'MANUAL';
+
+                    // Cập nhật bóng đèn trên sơ đồ
+                    function setBulbs(selectorPrefix, color) {
+                        ['RED', 'YELLOW', 'GREEN'].forEach(c => {
+                            const el = document.querySelector(`${selectorPrefix} .bulb.on.${c}`);
+                            if (el) el.classList.remove('on', c);
+                        });
+                        const col = document.querySelector(selectorPrefix);
+                        if (!col) return;
+                        const bulbs = col.querySelectorAll('.bulb');
+                        if (color === 'RED') bulbs[0].className = 'bulb on RED';
+                        else if (color === 'YELLOW') bulbs[1].className = 'bulb on YELLOW';
+                        else if (color === 'GREEN') bulbs[2].className = 'bulb on GREEN';
+                    }
+
+                    setBulbs('.col-north', nCol);
+                    setBulbs('.col-south', sCol);
+                    setBulbs('.col-west', wCol);
+                    setBulbs('.col-east', eCol);
+
+                    // Cập nhật số đếm bốn cột
+                    const cdN = document.querySelector('.countdown-north');
+                    const cdS = document.querySelector('.countdown-south');
+                    const cdW = document.querySelector('.countdown-west');
+                    const cdE = document.querySelector('.countdown-east');
+                    if (showCountdown) {
+                        if (cdN) cdN.textContent = tN;
+                        if (cdS) cdS.textContent = tS;
+                        if (cdW) cdW.textContent = tW;
+                        if (cdE) cdE.textContent = tE;
+                    } else {
+                        if (cdN) cdN.textContent = '-';
+                        if (cdS) cdS.textContent = '-';
+                        if (cdW) cdW.textContent = '-';
+                        if (cdE) cdE.textContent = '-';
+                    }
+
+                    function setCountdownColor(el, color) {
+                        if (!el) return;
+                        el.classList.remove('countdown-red', 'countdown-yellow', 'countdown-green');
+                        if (color === 'RED') el.classList.add('countdown-red');
+                        else if (color === 'YELLOW') el.classList.add('countdown-yellow');
+                        else if (color === 'GREEN') el.classList.add('countdown-green');
+                    }
+
+                    // Đếm ngược dùng màu gần đúng theo hai trục, trừ khi MANUAL thì giữ nguyên màu hiện tại
+                    if (showCountdown) {
+                        setCountdownColor(cdN, nCol);
+                        setCountdownColor(cdS, sCol);
+                        setCountdownColor(cdW, wCol);
+                        setCountdownColor(cdE, eCol);
+                    }
+                })
+                .catch(() => {});
+        }
+
+        setInterval(updateStatus, 1000);
+    })();
+
+        // Nếu camera dùng snapshot, tự động refresh ảnh mỗi 5 giây
+        (function () {
+            const imgs = document.querySelectorAll('.cam-snapshot');
+            if (!imgs.length) return;
+            const bases = Array.from(imgs).map(img => img.getAttribute('src'));
+            setInterval(() => {
+                imgs.forEach((img, idx) => {
+                    const base = bases[idx];
+                    if (!base) return;
+                    const url = base + (base.includes('?') ? '&' : '?') + '_ts=' + Date.now();
+                    img.src = url;
+                });
+            }, 5000);
+        })();
+
+    // Mở/đóng các popup cấu hình: thông tin, điều khiển/chu kỳ, camera
+    (function () {
+        function setupModal(openId, modalId, closeId, cancelId) {
+            const modal = document.getElementById(modalId);
+            const openBtn = document.getElementById(openId);
+            if (!modal || !openBtn) return;
+            const closeBtn = closeId ? document.getElementById(closeId) : null;
+            const cancelBtn = cancelId ? document.getElementById(cancelId) : null;
+
+            function openModal() {
+                modal.classList.add('show');
+            }
+            function closeModal() {
+                modal.classList.remove('show');
+            }
+
+            openBtn.addEventListener('click', openModal);
+            if (closeBtn) closeBtn.addEventListener('click', closeModal);
+            if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+            modal.addEventListener('click', function (e) {
+                if (e.target === modal) closeModal();
+            });
+        }
+
+        setupModal('open-info', 'info-modal', 'close-info', 'cancel-info');
+        setupModal('open-control', 'control-modal', 'close-control', 'cancel-control');
+        setupModal('open-camera', 'camera-modal', 'close-camera', 'cancel-camera');
+
+        // Thêm dòng camera mới trong popup cấu hình camera
+        const addBtn = document.getElementById('add-camera-row');
+        const rowsContainer = document.getElementById('camera-rows');
+        if (addBtn && rowsContainer) {
+            addBtn.addEventListener('click', function () {
+                const tmpl = document.createElement('div');
+                tmpl.className = 'camera-row';
+                tmpl.style.border = '1px dashed #cbd5f5';
+                tmpl.style.borderRadius = '6px';
+                tmpl.style.padding = '8px';
+                tmpl.style.marginTop = '8px';
+                tmpl.innerHTML = `
+                    <label>Tên camera</label>
+                    <input name="cam_name" type="text" />
+
+                    <label>URL snapshot</label>
+                    <input name="cam_snapshot" type="text" />
+
+                    <label>URL stream</label>
+                    <input name="cam_stream" type="text" />
+                `;
+                rowsContainer.appendChild(tmpl);
+            });
+        }
+    })();
+</script>
+</body>
+</html>
