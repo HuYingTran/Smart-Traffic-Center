@@ -1,47 +1,3 @@
-@app.route("/api/node/<node_id>/config")
-def esp32_get_config(node_id):
-    """API cho ESP32 lấy cấu hình điều khiển đèn và thông tin bản đồ."""
-    # Tìm node
-    node = None
-    try:
-        from central_server import list_nodes
-        nodes = list_nodes()
-        for n in nodes:
-            if n["node_id"] == node_id:
-                node = n
-                break
-    except Exception as e:
-        return jsonify({"error": "internal-error", "detail": str(e)}), 500
-
-    if not node:
-        return jsonify({"error": "not-found"}), 404
-
-    # Lấy thông tin timing từng trụ (p1, p2, p3, p4)
-    status = node.get("status", {})
-    # Nếu status không đủ, trả về giá trị mặc định
-    p_keys = ["p1", "p2", "p3", "p4"]
-    poles = {}
-    for pk in p_keys:
-        poles[pk] = status.get(pk, {
-            "sg": 10, "sy": 2, "sr": 8, "lr1": 1, "lg": 3, "ly": 1, "lr2": 1, "leftEnabled": 1
-        })
-
-    # Chế độ điều khiển
-    mode = node.get("mode", "AUTO")
-
-    # Thông tin bản đồ
-    map_info = {
-        "name": node.get("intersection_name", node_id),
-        "lat": None,
-        "lon": None
-    }
-    coords = node.get("coords")
-    if coords:
-        map_info["lat"] = coords.get("lat")
-        map_info["lon"] = coords.get("lon")
-
-    result = {**poles, "mode": mode, "map": map_info}
-    return jsonify(result)
 import threading
 import os
 import sqlite3
@@ -56,13 +12,38 @@ from central_server import (
     set_traffic_info,
     set_node_settings,
     set_cycle_settings,
+    set_pole_timing_settings,
     set_camera_settings,
+    upsert_node_heartbeat,
+    set_node_mode,
 )
 
 app = Flask(__name__)
 app.secret_key = "traffic_secret_key"  # dùng cho session + flash message, nên đổi khi triển khai thật
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "users.db")
+config_lock = threading.Lock()
+node_config_versions = {}
+
+
+def get_config_version(node_id: str) -> int:
+    with config_lock:
+        return node_config_versions.get(node_id, 1)
+
+
+def bump_config_version(node_id: str) -> int:
+    with config_lock:
+        current = node_config_versions.get(node_id, 1)
+        node_config_versions[node_id] = current + 1
+        return node_config_versions[node_id]
+
+
+def is_config_changed(node_id: str, client_version) -> bool:
+    try:
+        cv = int(client_version)
+    except (TypeError, ValueError):
+        cv = 0
+    return cv < get_config_version(node_id)
 
 
 def get_db_connection():
@@ -275,6 +256,126 @@ def find_node(node_id: str):
     return None
 
 
+@app.route("/api/node/<node_id>/heartbeat", methods=["POST"])
+def esp32_heartbeat(node_id):
+    """ESP32 gửi trạng thái 1s/lần; server trả về có cần lấy config mới hay không."""
+    payload = request.get_json(silent=True) or {}
+
+    lights = payload.get("lights")
+    if lights is None and "status" in payload:
+        lights = payload.get("status")
+
+    # Hỗ trợ payload mới: p1..p4 là chu kỳ theo từng trụ gửi kèm heartbeat
+    pole_timing = {}
+    for pole_key in ("p1", "p2", "p3", "p4"):
+        pole_conf = payload.get(pole_key)
+        if isinstance(pole_conf, dict):
+            pole_timing[pole_key] = pole_conf
+
+    # Nếu heartbeat không có lights/status nhưng có p1..p4 thì giữ status dạng p1..p4
+    if lights is None and pole_timing:
+        lights = pole_timing
+
+    meta_updates = {}
+    for key in ("intersection_name", "coords", "directions", "intersection_type", "mac", "camera", "cameras", "cycle", "pole_timing"):
+        if key in payload:
+            meta_updates[key] = payload.get(key)
+
+    # Hỗ trợ payload mới: position {lat, lon, name}
+    position = payload.get("position")
+    if isinstance(position, dict):
+        lat = position.get("lat")
+        lon = position.get("lon")
+        name = position.get("name")
+
+        if lat is not None and lon is not None:
+            try:
+                meta_updates["coords"] = {"lat": float(lat), "lon": float(lon)}
+            except (TypeError, ValueError):
+                pass
+
+        if isinstance(name, str) and name.strip():
+            meta_updates["intersection_name"] = name.strip()
+
+    if pole_timing:
+        meta_updates["pole_timing"] = pole_timing
+
+    upsert_node_heartbeat(
+        node_id=node_id,
+        lights=lights,
+        timestamp=payload.get("timestamp"),
+        mode=payload.get("mode"),
+        meta=meta_updates,
+    )
+
+    current_version = get_config_version(node_id)
+    return jsonify(
+        {
+            "ok": True,
+            "node_id": node_id,
+            "config_changed": is_config_changed(node_id, payload.get("config_version")),
+            "config_version": current_version,
+        }
+    )
+
+
+@app.route("/api/node/<node_id>/config")
+def esp32_get_config(node_id):
+    """ESP32 gọi khi config_changed=true để lấy cấu hình mới nhất."""
+    # Tìm node
+    node = None
+    try:
+        from central_server import list_nodes
+        nodes = list_nodes()
+        for n in nodes:
+            if n["node_id"] == node_id:
+                node = n
+                break
+    except Exception as e:
+        return jsonify({"error": "internal-error", "detail": str(e)}), 500
+
+    if not node:
+        return jsonify({"error": "not-found"}), 404
+
+    # Lấy thông tin timing từng trụ (p1, p2, p3, p4)
+    status = node.get("status", {})
+    pole_timing = node.get("pole_timing", {}) or {}
+    # Nếu status không đủ, trả về giá trị mặc định
+    p_keys = ["p1", "p2", "p3", "p4"]
+    poles = {}
+    for pk in p_keys:
+        poles[pk] = pole_timing.get(pk) or status.get(pk, {
+            "sg": 10, "sy": 2, "sr": 8, "lr1": 1, "lg": 3, "ly": 1, "lr2": 1, "leftEnabled": 1
+        })
+
+    # Chế độ điều khiển
+    mode = node.get("mode", "AUTO")
+
+    # Thông tin bản đồ
+    map_info = {
+        "name": node.get("intersection_name", node_id),
+        "lat": None,
+        "lon": None
+    }
+    coords = node.get("coords")
+    if coords:
+        map_info["lat"] = coords.get("lat")
+        map_info["lon"] = coords.get("lon")
+
+    result = {
+        **poles,
+        "mode": mode,
+        "map": map_info,
+        "directions": node.get("directions", {}),
+        "intersection_type": node.get("intersection_type", "CROSS_4"),
+        "cycle": node.get("cycle", {}),
+        "camera": node.get("camera", {}),
+        "cameras": node.get("cameras", []),
+        "config_version": get_config_version(node_id),
+    }
+    return jsonify(result)
+
+
 @app.route("/api/node/<node_id>/status")
 @login_required
 def api_node_status(node_id):
@@ -289,8 +390,13 @@ def api_node_status(node_id):
 @login_required
 def change_mode(node_id):
     mode = request.form.get("mode", "AUTO").upper()
+    ok_local = set_node_mode(node_id, mode)
     ok = send_command(node_id, {"type": "mode", "mode": mode})
-    if not ok:
+    if ok_local:
+        bump_config_version(node_id)
+    if not ok_local:
+        flash("Không tìm thấy node để cập nhật mode", "error")
+    elif not ok:
         flash("Không gửi được lệnh (node có thể đã mất kết nối)", "error")
     else:
         flash(f"Đã gửi lệnh đổi chế độ {mode} cho {node_id}", "success")
@@ -372,10 +478,26 @@ def update_node_settings(node_id):
     dir_s = request.form.get("dir_S") or None
     dir_e = request.form.get("dir_E") or None
     dir_w = request.form.get("dir_W") or None
+    lat_val = request.form.get("lat")
+    lon_val = request.form.get("lon")
+
+    coords = None
+    if lat_val is not None and lon_val is not None and str(lat_val).strip() and str(lon_val).strip():
+        try:
+            coords = {"lat": float(lat_val), "lon": float(lon_val)}
+        except ValueError:
+            flash("Tọa độ không hợp lệ", "error")
+            return redirect(url_for("node_detail", node_id=node_id))
 
     # Cập nhật tên + tên hướng trên server
     dirs = {"N": dir_n, "S": dir_s, "E": dir_e, "W": dir_w}
-    ok_cfg = set_node_settings(node_id, intersection_name=intersection_name, directions=dirs, intersection_type=intersection_type)
+    ok_cfg = set_node_settings(
+        node_id,
+        intersection_name=intersection_name,
+        directions=dirs,
+        intersection_type=intersection_type,
+        coords=coords,
+    )
 
     # Chuẩn bị payload cấu hình gửi ngược xuống client (nếu node đang online)
     settings_cmd = {"type": "settings"}
@@ -396,6 +518,10 @@ def update_node_settings(node_id):
         settings_cmd["directions"] = dir_payload
         has_settings = True
 
+    if coords:
+        settings_cmd["coords"] = coords
+        has_settings = True
+
     ok_push = True
     if has_settings:
         ok_push = send_command(node_id, settings_cmd)
@@ -403,6 +529,7 @@ def update_node_settings(node_id):
     if not ok_cfg:
         flash("Không tìm thấy nút giao để cập nhật cấu hình", "error")
     else:
+        bump_config_version(node_id)
         msg = "Đã lưu cấu hình thông tin nút giao"
         if not ok_push:
             msg += " (không gửi được cấu hình xuống client)"
@@ -447,8 +574,14 @@ def update_node_control(node_id):
 
     # Nếu có chọn chế độ, gửi lệnh tới node
     ok_mode = True
+    ok_mode_local = True
     if mode:
+        ok_mode_local = set_node_mode(node_id, mode)
         ok_mode = send_command(node_id, {"type": "mode", "mode": mode.upper()})
+
+    changed = (cycle and ok_cycle) or (mode and ok_mode_local)
+    if changed:
+        bump_config_version(node_id)
 
     if not ok_cycle and cycle:
         flash("Không tìm thấy nút giao để lưu chu kỳ", "error")
@@ -458,6 +591,51 @@ def update_node_control(node_id):
             msg += " (không gửi được chu kỳ xuống client)"
         if not ok_mode and mode:
             msg += " (không gửi được lệnh chế độ tới node)"
+        flash(msg, "success")
+
+    return redirect(url_for("node_detail", node_id=node_id))
+
+
+@app.route("/node/<node_id>/pole_timing", methods=["POST"])
+@login_required
+def update_pole_timing(node_id):
+    """Cập nhật chu kỳ theo từng trụ p1..p4."""
+    poles = {}
+    fields = ("sg", "sy", "sr", "lr1", "lg", "ly", "lr2", "leftEnabled")
+
+    for idx in (1, 2, 3, 4):
+        key = f"p{idx}"
+        conf = {}
+        for f in fields:
+            raw = request.form.get(f"{key}_{f}")
+            if raw is None or str(raw).strip() == "":
+                continue
+            try:
+                val = int(raw)
+                if val < 0:
+                    raise ValueError()
+                conf[f] = val
+            except ValueError:
+                flash(f"Giá trị {key}_{f} phải là số nguyên >= 0", "error")
+                return redirect(url_for("node_detail", node_id=node_id))
+        if conf:
+            poles[key] = conf
+
+    if not poles:
+        flash("Chưa có dữ liệu chu kỳ theo trụ hợp lệ", "error")
+        return redirect(url_for("node_detail", node_id=node_id))
+
+    ok = set_pole_timing_settings(node_id, pole_timing=poles)
+    ok_push = send_command(node_id, {"type": "settings", "pole_timing": poles})
+    if ok:
+        bump_config_version(node_id)
+
+    if not ok:
+        flash("Không tìm thấy nút giao để lưu chu kỳ theo trụ", "error")
+    else:
+        msg = "Đã lưu chu kỳ theo trụ"
+        if not ok_push:
+            msg += " (không gửi được cấu hình xuống client)"
         flash(msg, "success")
 
     return redirect(url_for("node_detail", node_id=node_id))
@@ -503,6 +681,7 @@ def update_node_camera(node_id):
     if not ok_cam:
         flash("Không tìm thấy nút giao để lưu camera", "error")
     else:
+        bump_config_version(node_id)
         msg = "Đã cập nhật danh sách camera"
         if not ok_push_cam:
             msg += " (không gửi được cấu hình xuống client)"

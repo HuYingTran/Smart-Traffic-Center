@@ -8,8 +8,6 @@
   <link
     rel="stylesheet"
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-    crossorigin=""
   />
   <style>
       body { font-family: Arial, sans-serif; background: #f3f4f6; color: #111827; margin: 0; padding: 0; font-size: 14px; }
@@ -33,6 +31,8 @@
       .badge-traffic-busy { background: #eab308; }
       .badge-traffic-jam { background: #ef4444; }
       .badge-traffic-incident { background: #6366f1; }
+      .badge-conn-online { background: #22c55e; }
+      .badge-conn-offline { background: #ef4444; }
       .flash { margin-bottom: 10px; padding: 9px 13px; border-radius: 6px; font-size: 14px; font-weight: 500; }
       .flash.success { background: #dcfce7; color: #166534; border: 1px solid #22c55e; }
       .flash.error { background: #fee2e2; color: #b91c1c; border: 1px solid #ef4444; }
@@ -44,6 +44,7 @@
 
       /* Bản đồ tổng quan trên trang home */
       #home-map { width: 100%; height: 360px; margin: 16px 0 20px; border-radius: 10px; overflow: hidden; box-shadow: 0 8px 20px rgba(15,23,42,0.08); }
+      #home-map-status { margin-top: -10px; margin-bottom: 14px; font-size: 12px; color: #475569; }
 
       /* Responsive cho màn hình nhỏ */
       @media (max-width: 768px) {
@@ -79,6 +80,7 @@
 
     <!-- Bản đồ tổng quan vị trí các nút giao -->
     <div id="home-map"></div>
+    <div id="home-map-status">Đang tải bản đồ vị trí nút giao...</div>
 
     <div class="table-wrapper">
     <table>
@@ -86,10 +88,7 @@
         <tr>
         <th>Nút giao / Kết nối</th>
             <th>Chế độ</th>
-            <th>Tình trạng</th>
-            <th>Đèn NS</th>
-            <th>Đèn EW</th>
-            <th>Camera</th>
+            <th>Kết nối</th>
             <th>Chi tiết / Map</th>
         </tr>
         </thead>
@@ -115,43 +114,11 @@
                     {% endif %}
                 </td>
                 <td class="cell-traffic">
-                    {% set ts = (n.traffic_status or 'NORMAL')|upper %}
-                    {% if ts == 'NORMAL' %}
-                      <span class="badge badge-traffic-normal">Lưu thông tốt</span>
-                    {% elif ts == 'BUSY' %}
-                      <span class="badge badge-traffic-busy">Đông</span>
-                    {% elif ts == 'JAM' %}
-                      <span class="badge badge-traffic-jam">Ùn tắc</span>
-                    {% elif ts == 'INCIDENT' %}
-                      <span class="badge badge-traffic-incident">Sự cố</span>
+                    {% if n.last_seen_sec <= 5 %}
+                      <span class="badge badge-conn-online">Online</span>
                     {% else %}
-                      <span class="badge">{{ ts }}</span>
+                      <span class="badge badge-conn-offline">Mất kết nối</span>
                     {% endif %}
-                </td>
-                <td class="cell-ns">
-                    {% set ns = n.status.get('NS', 'UNKNOWN') %}
-                    {% set t_N = n.status.get('timer_N', 0) %}
-                    {% set t_S = n.status.get('timer_S', 0) %}
-                    <span class="badge {{ ns }}">{{ ns }}</span>
-                    <div style="font-size:11px; color:#9ca3af;">Bắc: {{ t_N }} s, Nam: {{ t_S }} s</div>
-                </td>
-                <td class="cell-ew">
-                    {% set ew = n.status.get('EW', 'UNKNOWN') %}
-                    {% set t_W = n.status.get('timer_W', 0) %}
-                    {% set t_E = n.status.get('timer_E', 0) %}
-                    <span class="badge {{ ew }}">{{ ew }}</span>
-                    <div style="font-size:11px; color:#9ca3af;">Tây: {{ t_W }} s, Đông: {{ t_E }} s</div>
-                </td>
-                <td class="cell-camera">
-                  {% set cam = n.camera or {} %}
-                  {% if cam.snapshot or cam.stream %}
-                    <span class="camera-pill">
-                      <span>●</span>
-                      <span>Online</span>
-                    </span>
-                  {% else %}
-                    <span style="font-size:11px; color:#6b7280;">Không cấu hình</span>
-                  {% endif %}
                 </td>
                 <td>
                     <a class="btn-link" href="/node/{{ n.node_id }}">Xem map</a>
@@ -159,7 +126,7 @@
             </tr>
         {% else %}
             <tr>
-                <td colspan="10">Chưa có node nào kết nối.</td>
+                <td colspan="4">Chưa có node nào kết nối.</td>
             </tr>
         {% endfor %}
         </tbody>
@@ -171,8 +138,6 @@
 <!-- Leaflet JS -->
 <script
   src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-  crossorigin=""
 ></script>
 
 <script>
@@ -180,17 +145,74 @@
 (function () {
   var map = null;
   var markersLayer = null;
+  var scaleControlAdded = false;
+  var baseLayer = null;
+
+  function updateMapStatus(text) {
+    var statusEl = document.getElementById('home-map-status');
+    if (statusEl) statusEl.textContent = text;
+  }
+
+  function initHomeMap() {
+    if (map || typeof L === 'undefined') return;
+
+    // Đồng bộ cách khởi tạo với trang chi tiết "Vị trí nút giao".
+    map = L.map('home-map', { zoomControl: true }).setView([21.0278, 105.8342], 6);
+
+    baseLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    });
+
+    baseLayer.on('tileerror', function () {
+      updateMapStatus('Không tải được tile OSM, đang chuyển sang bản đồ dự phòng...');
+      map.removeLayer(baseLayer);
+      baseLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+      });
+      baseLayer.on('tileerror', function () {
+        updateMapStatus('Không tải được dữ liệu bản đồ nền. Kiểm tra kết nối Internet hoặc DNS.');
+      });
+      baseLayer.addTo(map);
+    });
+    baseLayer.addTo(map);
+
+    if (!scaleControlAdded) {
+      L.control.scale({ metric: true, imperial: false }).addTo(map);
+      scaleControlAdded = true;
+    }
+
+    setTimeout(function () {
+      if (map && typeof map.invalidateSize === 'function') {
+        map.invalidateSize();
+      }
+    }, 120);
+  }
+
+  function parseCoord(v) {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+    if (typeof v === 'string') {
+      var s = v.trim().replace(',', '.');
+      if (!s) return NaN;
+      var n = Number(s);
+      return Number.isFinite(n) ? n : NaN;
+    }
+    return NaN;
+  }
 
   function renderTrafficStatus(td, status) {
     td.innerHTML = "";
     var span = document.createElement('span');
     span.classList.add('badge');
-    var s = (status || 'NORMAL').toUpperCase();
-    if (s === 'NORMAL') { span.classList.add('badge-traffic-normal'); span.textContent = 'Lưu thông tốt'; }
-    else if (s === 'BUSY') { span.classList.add('badge-traffic-busy'); span.textContent = 'Đông'; }
-    else if (s === 'JAM') { span.classList.add('badge-traffic-jam'); span.textContent = 'Ùn tắc'; }
-    else if (s === 'INCIDENT') { span.classList.add('badge-traffic-incident'); span.textContent = 'Sự cố'; }
-    else { span.textContent = s; }
+    var last = (typeof status === 'number') ? status : null;
+    if (last !== null && last <= 5) {
+      span.classList.add('badge-conn-online');
+      span.textContent = 'Online';
+    } else {
+      span.classList.add('badge-conn-offline');
+      span.textContent = 'Mất kết nối';
+    }
     td.appendChild(span);
   }
 
@@ -233,53 +255,6 @@
     td.appendChild(span);
   }
 
-  function renderLights(td, axis, status) {
-    var color = (status[axis] || 'UNKNOWN').toUpperCase();
-    var tN = status.timer_N || 0;
-    var tS = status.timer_S || 0;
-    var tE = status.timer_E || 0;
-    var tW = status.timer_W || 0;
-
-    td.innerHTML = '';
-    var span = document.createElement('span');
-    span.classList.add('badge');
-    span.classList.add(color);
-    span.textContent = color;
-    td.appendChild(span);
-
-    var info = document.createElement('div');
-    info.style.fontSize = '11px';
-    info.style.color = '#9ca3af';
-    if (axis === 'NS') {
-      info.textContent = 'Bắc: ' + tN + ' s, Nam: ' + tS + ' s';
-    } else {
-      info.textContent = 'Tây: ' + tW + ' s, Đông: ' + tE + ' s';
-    }
-    td.appendChild(info);
-  }
-
-  function renderCamera(td, cam) {
-    td.innerHTML = '';
-    cam = cam || {};
-    if (cam.snapshot || cam.stream) {
-      var pill = document.createElement('span');
-      pill.className = 'camera-pill';
-      var dot = document.createElement('span');
-      dot.textContent = '●';
-      var text = document.createElement('span');
-      text.textContent = 'Online';
-      pill.appendChild(dot);
-      pill.appendChild(text);
-      td.appendChild(pill);
-    } else {
-      var span = document.createElement('span');
-      span.style.fontSize = '11px';
-      span.style.color = '#6b7280';
-      span.textContent = 'Không cấu hình';
-      td.appendChild(span);
-    }
-  }
-
   function refreshTable() {
     fetch('/api/nodes')
       .then(function (r) { return r.ok ? r.json() : []; })
@@ -294,7 +269,7 @@
         if (!nodes.length) {
           var trEmpty = document.createElement('tr');
           var tdEmpty = document.createElement('td');
-          tdEmpty.colSpan = 7;
+          tdEmpty.colSpan = 4;
           tdEmpty.textContent = 'Chưa có node nào kết nối.';
           trEmpty.appendChild(tdEmpty);
           tbody.appendChild(trEmpty);
@@ -315,23 +290,8 @@
 
             var tdTraffic = document.createElement('td');
             tdTraffic.className = 'cell-traffic';
-            renderTrafficStatus(tdTraffic, n.traffic_status);
+            renderTrafficStatus(tdTraffic, n.last_seen_sec);
             tr.appendChild(tdTraffic);
-
-            var tdNS = document.createElement('td');
-            tdNS.className = 'cell-ns';
-            renderLights(tdNS, 'NS', n.status || {});
-            tr.appendChild(tdNS);
-
-            var tdEW = document.createElement('td');
-            tdEW.className = 'cell-ew';
-            renderLights(tdEW, 'EW', n.status || {});
-            tr.appendChild(tdEW);
-
-            var tdCam = document.createElement('td');
-            tdCam.className = 'cell-camera';
-            renderCamera(tdCam, n.camera || {});
-            tr.appendChild(tdCam);
 
             var tdDetail = document.createElement('td');
             var link = document.createElement('a');
@@ -348,13 +308,7 @@
         // Cập nhật bản đồ tổng quan
         var mapEl = document.getElementById('home-map');
         if (mapEl && typeof L !== 'undefined') {
-          if (!map) {
-            map = L.map('home-map').setView([16.047, 108.206], 5); // zoom tổng thể Việt Nam
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-              maxZoom: 19,
-              attribution: '&copy; OpenStreetMap contributors'
-            }).addTo(map);
-          }
+          initHomeMap();
 
           if (markersLayer) {
             markersLayer.clearLayers();
@@ -363,11 +317,15 @@
           }
 
           var bounds = [];
+          var withCoords = 0;
           nodes.forEach(function (n) {
             var coords = n.coords || {};
-            var lat = coords.lat ?? coords.latitude;
-            var lon = coords.lon ?? coords.longitude;
-            if (typeof lat === 'number' && typeof lon === 'number' && !isNaN(lat) && !isNaN(lon)) {
+            var latRaw = (coords.lat != null) ? coords.lat : coords.latitude;
+            var lonRaw = (coords.lon != null) ? coords.lon : ((coords.lng != null) ? coords.lng : coords.longitude);
+            var lat = parseCoord(latRaw);
+            var lon = parseCoord(lonRaw);
+            if (Number.isFinite(lat) && Number.isFinite(lon)) {
+              withCoords += 1;
               var marker = L.marker([lat, lon]);
 
               // Tooltip hiển thị trạng thái cơ bản khi di chuột
@@ -392,7 +350,7 @@
                 + 'Đèn NS: ' + ns + ' / EW: ' + ew
                 + '</div>';
 
-              marker.bindTooltip(tip, {direction: 'top', offset: [0, -8], sticky: true});
+              marker.bindPopup(tip);
 
               // Khi click vào marker thì chuyển sang trang chi tiết / xem map
               var nodeId = n.node_id;
@@ -406,15 +364,24 @@
           });
 
           if (bounds.length === 1) {
-            map.setView(bounds[0], 16);
+            // Zoom khoảng 20km thay vì mức rất gần (~200m)
+            map.setView(bounds[0], 13);
           } else if (bounds.length > 1) {
-            map.fitBounds(bounds, { padding: [20, 20] });
+            map.fitBounds(bounds, { padding: [20, 20], maxZoom: 13 });
+          } else {
+            map.setView([21.0278, 105.8342], 6);
+          }
+
+          var statusEl = document.getElementById('home-map-status');
+          if (statusEl) {
+            statusEl.textContent = 'Node có tọa độ: ' + withCoords + '/' + nodes.length;
           }
         }
       })
       .catch(function () {});
   }
 
+  refreshTable();
   setInterval(refreshTable, 1000);
 })();
 </script>

@@ -1,950 +1,814 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ node.intersection_name or node.node_id }}</title>
-    <style>
-        body { font-family: Arial, sans-serif; background: #f3f4f6; color: #111827; margin: 0; padding: 0; }
-        header { background: linear-gradient(90deg,#0ea5e9,#2563eb); color: white; padding: 10px 20px; box-shadow: 0 1px 4px rgba(15,23,42,0.15); }
-        header .header-inner { display: flex; align-items: center; justify-content: space-between; }
-        h1 { margin: 0; font-size: 18px; }
-        main { padding: 20px; max-width: 1200px; margin: 0 auto; }
-        a { color: #1e88e5; text-decoration: none; }
-        a:hover { text-decoration: underline; }
-        .info { margin-bottom: 20px; background:#ffffff; padding:16px 18px; border-radius:8px; box-shadow:0 8px 20px rgba(15,23,42,0.08); }
-        .badge { padding: 3px 8px; border-radius: 999px; color: white; font-size: 12px; }
-        .badge-auto { background-color: #22c55e; }
-        .badge-ai { background-color: #0ea5e9; }
-        .badge-manual { background-color: #f97316; }
-        .badge-traffic-normal { background: #22c55e; }
-        .badge-traffic-busy { background: #eab308; }
-        .badge-traffic-jam { background: #ef4444; }
-        .badge-traffic-incident { background: #6366f1; }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ node.intersection_name or node.node_id }}</title>
+  <style>
+    :root {
+      --ink: #1f2a32;
+      --muted: #6b7a86;
+      --brand: #0f4c5c;
+      --brand-strong: #0b3843;
+      --accent: #f4b400;
+      --panel: #ffffff;
+      --panel-soft: #f6f7f9;
+      --shadow: 0 10px 30px rgba(15, 31, 41, 0.08);
+    }
 
-        /* Sơ đồ nút giao dạng map đơn giản */
-        .map-container { margin-top: 10px; display: flex; justify-content: center; }
-        .intersection {
-            position: relative;
-            width: 320px;
-            height: 320px;
-            background: #d4d4d4;
-            border-radius: 10px;
-        }
-        .road-vertical, .road-horizontal {
-            position: absolute;
-            background: #4b5563;
-        }
-        /* Đường 2 chiều, 2 làn: làm đường rộng hơn và thêm vạch giữa */
-        .road-vertical {
-            width: 110px;
-            height: 100%;
-            left: 50%;
-            transform: translateX(-50%);
-        }
-        .road-horizontal {
-            height: 110px;
-            width: 100%;
-            top: 50%;
-            transform: translateY(-50%);
-        }
-        .lane-divider-vertical,
-        .lane-divider-horizontal {
-            position: absolute;
-            background-image: repeating-linear-gradient(
-                to bottom,
-                #e5e7eb 0px,
-                #e5e7eb 4px,
-                transparent 4px,
-                transparent 10px
-            );
-            opacity: 0.9;
-        }
-        .lane-divider-vertical {
-            width: 4px;
-            height: 100%;
-            left: 50%;
-            transform: translateX(-50%);
-        }
-        .lane-divider-horizontal {
-            height: 4px;
-            width: 100%;
-            top: 50%;
-            transform: translateY(-50%);
-            background-image: repeating-linear-gradient(
-                to right,
-                #e5e7eb 0px,
-                #e5e7eb 4px,
-                transparent 4px,
-                transparent 10px
-            );
-        }
-        /* Một cột đèn với 3 bóng (đỏ, vàng, xanh) */
-        .light-column {
-            position: absolute;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        .bulb {
-            width: 32px;
-            height: 32px;
-            border-radius: 50%;
-            border: 2px solid #212121;
-            background: #616161; /* off */
-        }
-        .bulb.on.RED { background: #e53935; }
-        .bulb.on.YELLOW { background: #fdd835; }
-        .bulb.on.GREEN { background: #43a047; }
+    body {
+      font-family: "Space Grotesk", "Segoe UI", sans-serif;
+      margin: 0;
+      color: var(--ink);
+      background: radial-gradient(circle at 20% 20%, #f7f4ea, #eef1f4 35%, #e6ebef 70%, #dfe6ec 100%);
+    }
 
-        /* Vị trí 4 cột đèn quanh nút giao - đặt một bên làn đường */
-        /* Hướng Bắc/Nam: trụ đèn nằm ngang, vuông góc với đường dọc */
-        .col-north {
-            top: 20px;
-            left: 65%;
-            transform: translateX(-50%);
-            width: 104px;
-            height: 36px;
-            flex-direction: row;
-        }
-        .col-south {
-            bottom: 20px;
-            left: 35%;
-            transform: translateX(-50%);
-            width: 104px;
-            height: 36px;
-            flex-direction: row;
-        }
-        /* Hướng Đông/Tây: trụ đèn thẳng đứng, vuông góc với đường ngang */
-        .col-west  {
-            left: 20px;
-            top: 35%;
-            transform: translateY(-50%);
-            width: 36px;
-            height: 104px;
-            flex-direction: column;
-        }
-        .col-east  {
-            right: 20px;
-            top: 65%;
-            transform: translateY(-50%);
-            width: 36px;
-            height: 104px;
-            flex-direction: column;
-        }
+    .topbar {
+      background: linear-gradient(120deg, var(--brand) 0%, #1f6f86 70%);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 22px;
+      box-shadow: 0 12px 24px rgba(5, 30, 40, 0.2);
+      gap: 8px;
+      flex-wrap: wrap;
+    }
 
-        /* Số đếm cho mỗi hướng - kiểu LED 7 thanh */
-        .countdown {
-            position: absolute;
-            font-family: "Courier New", monospace;
-            font-size: 26px;
-            font-weight: 700;
-            padding: 3px 8px;
-            border-radius: 4px;
-            letter-spacing: 2px;
-        }
-        .countdown-red {
-            color: #f97373;
-            background: #200000;
-            box-shadow: 0 0 6px rgba(248,113,113,0.7);
-            text-shadow: 0 0 6px rgba(248,113,113,0.9);
-        }
-        .countdown-yellow {
-            color: #fde047;
-            background: #221a00;
-            box-shadow: 0 0 6px rgba(250,204,21,0.7);
-            text-shadow: 0 0 6px rgba(250,204,21,0.9);
-        }
-        .countdown-green {
-            color: #22c55e;
-            background: #001f0a;
-            box-shadow: 0 0 6px rgba(34,197,94,0.7);
-            text-shadow: 0 0 6px rgba(34,197,94,0.9);
-        }
-        /* Đặt số đếm cân đối, nằm sâu hơn vào gần trung tâm giao lộ */
-        .countdown-north { top: 60px; left: 50%; transform: translateX(-50%); }
-        .countdown-south { bottom: 60px; left: 50%; transform: translateX(-50%); }
-        .countdown-west  { left: 60px; top: 50%; transform: translateY(-50%); }
-        .countdown-east  { right: 60px; top: 50%; transform: translateY(-50%); }
+    .topbar-title {
+      font-family: "DM Serif Display", "Georgia", serif;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+    }
 
-        /* Nhãn tên hướng đi */
-        .dir-label {
-            position: absolute;
-            color: #0ea5e9; /* xanh nước biển */
-            font-weight: bold;
-            text-shadow: none;
-            background: rgba(255,255,255,0.9);
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-size: 11px;
-        }
-        .dir-label-north { top: 0; left: 50%; transform: translateX(-50%); }
-        .dir-label-south { bottom: 0; left: 50%; transform: translateX(-50%); }
-        .dir-label-west  { left: -24px; top: 50%; transform: translateY(-50%) rotate(-90deg); transform-origin: center center; }
-        .dir-label-east  { right: -30px; top: 50%; transform: translateY(-50%) rotate(90deg); transform-origin: center center; }
+    .topbar-sub { font-size: 12px; opacity: 0.9; }
 
-        .panel { margin-top: 20px; background: #ffffff; padding: 15px; border-radius: 8px; box-shadow: 0 8px 20px rgba(15,23,42,0.08); }
-        form.inline { display: inline-block; margin-right: 10px; }
-        select, button { padding: 4px 6px; }
+    .nav-tabs { background: var(--brand-strong); display: flex; overflow-x: auto; }
+    .nav-tab {
+      flex: 1;
+      text-align: center;
+      padding: 10px 6px;
+      font-size: 13px;
+      color: #c9d9df;
+      cursor: pointer;
+      border-bottom: 3px solid transparent;
+      white-space: nowrap;
+    }
 
-        /* Hàng trên: sơ đồ + thông tin */
-        .top-layout {
-            display: flex;
-            gap: 20px;
-            align-items: flex-start;
-            margin-top: 16px;
-            margin-bottom: 10px;
-        }
-        .top-left {
-            flex: 0 0 auto;
-        }
-        .top-right {
-            flex: 1;
-            min-width: 0;
-        }
+    .nav-tab.active { color: #fff; border-bottom-color: var(--accent); background: #09303a; }
+    .container { padding: 18px; max-width: 1100px; margin: 0 auto; }
 
-        /* Bố cục dưới: camera full chiều ngang, bản đồ OSM bên dưới */
-        .layout {
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-            align-items: stretch;
-            margin-top: 12px;
-        }
-        .layout-left {
-            width: 100%;
-            min-width: 0;
-        }
-        .layout-right {
-            width: 100%;
-            max-width: 100%;
-        }
+    .flash { margin-bottom: 10px; padding: 9px 13px; border-radius: 6px; font-size: 14px; font-weight: 500; }
+    .flash.success { background: #dcfce7; color: #166534; border: 1px solid #22c55e; }
+    .flash.error { background: #fee2e2; color: #b91c1c; border: 1px solid #ef4444; }
 
-        .camera-panel {
-            margin-top: 10px;
-            width: 100%;
-            margin-left: 0;
-            margin-right: 0;
-        }
-        .camera-panel .video-embed,
-        .camera-panel video,
-        .camera-panel img {
-            max-height: 200px;
-        }
+    .card {
+      background: var(--panel);
+      border-radius: 16px;
+      padding: 16px 18px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(15, 31, 41, 0.05);
+    }
 
-        .camera-list {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 8px;
-            margin-top: 6px;
-        }
-        .camera-item {
-            border: 1px solid #e5e7eb;
-            border-radius: 6px;
-            padding: 6px;
-            background: #f9fafb;
-        }
+    .card h2 { margin: 0 0 10px 0; font-size: 17px; }
+    label { display: block; margin-bottom: 4px; font-size: 13px; }
+    input, select { width: 100%; padding: 8px 10px; margin-bottom: 6px; box-sizing: border-box; border-radius: 8px; border: 1px solid #d5dde3; }
 
-        /* Nhóm nút cấu hình trên header */
-        .settings-group {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-            flex-wrap: wrap;
-        }
-        .settings-btn {
-            background: rgba(255,255,255,0.10);
-            border-radius: 999px;
-            border: 1px solid rgba(255,255,255,0.5);
-            color: #e5e7eb;
-            min-width: 32px;
-            height: 32px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
-            box-shadow: 0 1px 3px rgba(15,23,42,0.3);
-        }
-        .settings-btn span { font-size: 18px; line-height: 1; }
-        .settings-btn:hover {
-            background: rgba(255,255,255,0.18);
-            transform: translateY(-1px);
-            box-shadow: 0 4px 10px rgba(15,23,42,0.4);
-        }
-        .settings-btn-text {
-            padding: 0 12px;
-            font-size: 13px;
-            font-weight: 500;
-            color: #1d4ed8;
-            background: #f9fafb;
-            border-color: #93c5fd;
-            box-shadow: 0 1px 3px rgba(15,23,42,0.15);
-        }
-        .settings-btn-text:hover {
-            background: #e0f2fe;
-            color: #1d4ed8;
-        }
+    button {
+      padding: 9px 12px;
+      border: none;
+      border-radius: 8px;
+      background: var(--brand);
+      color: #fff;
+      cursor: pointer;
+      font-size: 14px;
+      box-shadow: 0 8px 18px rgba(15, 76, 92, 0.18);
+    }
 
-        /* Popup cấu hình (modal) */
-        .modal-backdrop {
-            position: fixed;
-            inset: 0;
-            background: rgba(15,23,42,0.45);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            z-index: 10000; /* cao hơn các lớp Leaflet */
-        }
-        .modal-backdrop.show { display: flex; }
-        .modal {
-            background: #ffffff;
-            border-radius: 10px;
-            padding: 18px 20px;
-            width: 360px;
-            max-width: 90vw;
-            box-shadow: 0 18px 45px rgba(15,23,42,0.35);
-            z-index: 10001;
-        }
-        .modal-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 8px;
-        }
-        .modal-title {
-            font-size: 16px;
-            font-weight: 600;
-            margin: 0;
-        }
-        .modal-close {
-            cursor: pointer;
-            border: none;
-            background: transparent;
-            font-size: 18px;
-            line-height: 1;
-        }
-        .modal body { margin: 0; }
-        .modal form label { display: block; margin-top: 8px; font-size: 13px; }
-        .modal form input, .modal form select {
-            width: 100%;
-            padding: 5px 6px;
-            margin-top: 3px;
-            border-radius: 5px;
-            border: 1px solid #d4d4d8;
-            font-size: 13px;
-            box-sizing: border-box;
-        }
-        .modal-footer {
-            display: flex;
-            justify-content: flex-end;
-            gap: 8px;
-            margin-top: 14px;
-        }
-        .btn-secondary {
-            background: #e5e7eb;
-            border: 1px solid #d1d5db;
-            border-radius: 6px;
-            padding: 5px 10px;
-            cursor: pointer;
-            font-size: 13px;
-        }
-        .btn-primary {
-            background: #2563eb;
-            border: 1px solid #1d4ed8;
-            color: #ffffff;
-            border-radius: 6px;
-            padding: 5px 12px;
-            cursor: pointer;
-            font-size: 13px;
-        }
+    button.secondary { background: #2b7a78; }
+    .mode-btn.active { background: var(--accent); color: #1a1a1a; box-shadow: 0 0 0 2px rgba(244,180,0,0.35); }
+    .small { font-size: 12px; color: var(--muted); }
 
-        .video-embed {
-            position: relative;
-            width: 100%;
-            padding-bottom: 56.25%; /* 16:9 */
-            background: #000;
-            border-radius: 6px;
-            overflow: hidden;
-        }
-        .video-embed iframe {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            border: 0;
-        }
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 16px;
+      align-items: start;
+    }
 
-        /* Responsive cho màn hình nhỏ */
-        @media (max-width: 768px) {
-            header { padding: 8px 12px; }
-            h1 { font-size: 15px; }
-            main { padding: 12px; }
-            .top-layout { flex-direction: column; }
-            .layout-right { width: 100%; max-width: 100%; margin-top: 16px; }
-            .map-container { justify-content: center; }
-        }
-    </style>
-        {% if node.coords %}
-        <!-- Leaflet CSS cho bản đồ OpenStreetMap -->
-        <link
-            rel="stylesheet"
-            href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-            integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-            crossorigin=""
-        />
-        <style>
-            #osm-map { width: 100%; height: 340px; margin-top: 16px; border-radius: 6px; overflow: hidden; }
-        </style>
-        {% endif %}
+    .status-panel {
+      background: var(--panel-soft);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      border: 1px solid rgba(15, 31, 41, 0.06);
+    }
+
+    .status-item {
+      background: #fff;
+      border-radius: 12px;
+      padding: 10px 12px;
+      box-shadow: 0 4px 12px rgba(15, 31, 41, 0.06);
+    }
+
+    .status-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: #7f8f9a; }
+    .status-value { font-size: 16px; font-weight: 600; margin-top: 4px; }
+
+    .traffic-cross {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: auto auto auto;
+      gap: 12px;
+      align-items: center;
+      justify-items: center;
+    }
+
+    .traffic-slot.north { grid-column: 2; grid-row: 1; }
+    .traffic-slot.south { grid-column: 2; grid-row: 3; }
+    .traffic-slot.west  { grid-column: 1; grid-row: 2; }
+    .traffic-slot.east  { grid-column: 3; grid-row: 2; }
+
+    .traffic-column { width: 120px; background: #333; border-radius: 10px; padding: 10px 10px 14px; color: #fff; text-align: center; }
+    .traffic-label { font-size: 13px; margin-bottom: 6px; }
+    .traffic-meta { font-size: 11px; color: #cfd8dc; min-height: 14px; margin-bottom: 4px; }
+    .traffic-dual { display: flex; gap: 8px; justify-content: center; }
+    .traffic-group { background: #1f1f1f; border-radius: 8px; padding: 6px 6px 8px; min-width: 52px; }
+    .traffic-group-label { font-size: 10px; color: #cfd8dc; margin-bottom: 4px; }
+
+    .bulb {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      margin: 6px auto;
+      background: #111;
+      opacity: 0.2;
+      border: 2px solid rgba(255,255,255,0.1);
+      transition: opacity 0.2s ease;
+    }
+
+    .bulb.red.on { background: #f44336; opacity: 1; box-shadow: 0 0 8px rgba(244,67,54,0.8); }
+    .bulb.yellow.on { background: #ffeb3b; opacity: 1; box-shadow: 0 0 8px rgba(255,235,59,0.8); }
+    .bulb.green.on { background: #4caf50; opacity: 1; box-shadow: 0 0 8px rgba(76,175,80,0.85); }
+
+    .info-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .coord-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .timing-table { display: grid; gap: 16px; }
+    .pole-block { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(15, 31, 41, 0.08); background: #fbfcfe; }
+    .pole-title { font-weight: 600; font-size: 14px; color: #1c313a; }
+    .pole-lane { display: grid; grid-template-columns: 56px minmax(0, 210px) minmax(0, 1fr); gap: 8px; align-items: center; }
+    .lane-label { font-size: 13px; color: #37474f; font-weight: 600; }
+    .lane-inputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .lane-inputs.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .lane-inputs label { font-size: 10px; text-transform: uppercase; color: #6b7a86; margin: 0 0 2px 0; }
+    .lane-inputs .input-group { display: grid; gap: 2px; }
+    .lane-inputs input { margin: 0; text-align: center; padding: 6px 4px; font-size: 13px; }
+    .lane-bar { display: flex; min-height: 28px; border-radius: 8px; overflow: hidden; background: #f0f2f6; border: 1px solid rgba(15, 31, 41, 0.08); }
+    .bar-seg { display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #0f172a; min-width: 24px; }
+    .bar-seg.green { background: #22c55e; color: #0f172a; }
+    .bar-seg.yellow { background: #facc15; color: #3f3f3f; }
+    .bar-seg.red { background: #ef4444; color: #ffffff; }
+    .lane-bar.off { opacity: 0.35; filter: grayscale(1); }
+    .pole-toggle { display: flex; justify-content: flex-end; }
+    .left-toggle.off { background: #9aa6af; color: #fff; }
+    .timing-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+    .timing-status { font-size: 12px; color: #64748b; margin-top: 6px; min-height: 16px; }
+    #map, #dashboardMap { height: 260px; border-radius: 10px; border: 1px solid #d8e3ea; }
+
+    .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .header-actions a { color: #fff; text-decoration: none; font-size: 12px; padding: 6px 10px; border: 1px solid rgba(255,255,255,0.45); border-radius: 999px; }
+
+    @media (max-width: 900px) {
+      .dashboard-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 640px) {
+      .coord-grid { grid-template-columns: 1fr; }
+      .info-grid { grid-template-columns: 1fr; }
+      .pole-lane { grid-template-columns: 1fr; }
+      .traffic-column { width: 104px; padding: 8px 6px 10px; }
+      .bulb { width: 22px; height: 22px; margin: 4px auto; }
+    }
+  </style>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Space+Grotesk:wght@400;500;600&display=swap" />
 </head>
 <body>
-<header>
-    <div class="header-inner">
-        <h1>Chi tiết nút giao {{ node.intersection_name or node.node_id }}</h1>
-        <div class="settings-group">
-            <a href="{{ url_for('index') }}" class="settings-btn settings-btn-text" style="text-decoration:none;">Trang chính</a>
-            <a href="{{ url_for('manage_users') }}" class="settings-btn settings-btn-text" style="text-decoration:none;">QL tài khoản</a>
-            <button type="button" class="settings-btn settings-btn-text" id="open-info" title="Sửa thông tin nút giao">
-                Thông tin nút
-            </button>
-            <button type="button" class="settings-btn settings-btn-text" id="open-control" title="Sửa chế độ & chu kỳ đèn">
-                Chế độ / Chu kỳ
-            </button>
-            <button type="button" class="settings-btn" id="open-camera" title="Cấu hình camera">
-                <span>📷</span>
-            </button>
-        </div>
+  <div class="topbar">
+    <div>
+      <div class="topbar-title" id="intersectionTitle">{{ node.intersection_name or node.node_id }}</div>
+      <div class="topbar-sub" id="intersectionSubtitle">ID: {{ node.node_id }} | Kết nối: {{ node.addr }}</div>
     </div>
-</header>
-<main>
-    <a href="/">&laquo; Quay lại danh sách</a>
+    <div class="header-actions">
+      <a href="{{ url_for('index') }}">Trang chính</a>
+      <a href="{{ url_for('manage_users') }}">QL tài khoản</a>
+    </div>
+  </div>
 
-    {# Màu từng cột đèn (ưu tiên theo 4 hướng, fallback về NS/EW nếu cần) #}
-    {% set n_col = node.status.get('N', node.status.get('NS', 'UNKNOWN')) %}
-    {% set s_col = node.status.get('S', node.status.get('NS', 'UNKNOWN')) %}
-    {% set e_col = node.status.get('E', node.status.get('EW', 'UNKNOWN')) %}
-    {% set w_col = node.status.get('W', node.status.get('EW', 'UNKNOWN')) %}
-    {% set t_N = node.status.get('timer_N', 0) %}
-    {% set t_S = node.status.get('timer_S', 0) %}
-    {% set t_E = node.status.get('timer_E', 0) %}
-    {% set t_W = node.status.get('timer_W', 0) %}
+  <div class="nav-tabs">
+    <div class="nav-tab active" data-page="dashboard">Tổng quan</div>
+    <div class="nav-tab" data-page="control">Điều khiển đèn</div>
+    <div class="nav-tab" data-page="config">Cài đặt &amp; Bản đồ</div>
+  </div>
 
-    <div class="top-layout">
-        <div class="top-left">
-            <!-- Sơ đồ 4 cột đèn -->
-            <div class="map-container" style="margin-top:0; margin-bottom:0;">
-                <div class="intersection">
-                    <div class="road-vertical"></div>
-                    <div class="road-horizontal"></div>
-                    <div class="lane-divider-vertical"></div>
-                    <div class="lane-divider-horizontal"></div>
+  <div class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="flash {{ category }}">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
 
-                    <!-- Nhãn tên các hướng đi -->
-                    <div class="dir-label dir-label-north">{{ dirs.N }}</div>
-                    <div class="dir-label dir-label-south">{{ dirs.S }}</div>
-                    <div class="dir-label dir-label-west">{{ dirs.W }}</div>
-                    <div class="dir-label dir-label-east">{{ dirs.E }}</div>
+    <div class="page" id="page-dashboard" style="display:block;">
+      <div class="card">
+        <h2>Tổng quan vận hành</h2>
+        <div class="dashboard-grid">
+          <div>
+            <div class="status-panel">
+              <div class="status-item">
+                <div class="status-label">Chế độ</div>
+                <div class="status-value" id="mode">{{ node.mode or '---' }}</div>
+              </div>
+              <div class="status-item">
+                <div class="status-label">Pha</div>
+                <div class="status-value" id="phase">---</div>
+              </div>
+              <div class="status-item">
+                <div class="status-label">Còn lại</div>
+                <div class="status-value"><span id="remaining">---</span> s</div>
+              </div>
+              <div class="status-item">
+                <div class="status-label">Trạng thái</div>
+                <div class="status-value" id="statusMsg">Đang cập nhật...</div>
+              </div>
+            </div>
+            <div class="small" style="margin-top:8px;">Dữ liệu được cập nhật mỗi giây từ server.</div>
+          </div>
 
-                    <!-- Bốn cột đèn, mỗi cột 3 bóng; màu sáng theo NS/EW -->
-                    <div class="light-column col-north">
-                        <div class="bulb {% if n_col == 'RED' %}on RED{% endif %}"></div>
-                        <div class="bulb {% if n_col == 'YELLOW' %}on YELLOW{% endif %}"></div>
-                        <div class="bulb {% if n_col == 'GREEN' %}on GREEN{% endif %}"></div>
-                    </div>
-                    <div class="light-column col-south">
-                        <div class="bulb {% if s_col == 'RED' %}on RED{% endif %}"></div>
-                        <div class="bulb {% if s_col == 'YELLOW' %}on YELLOW{% endif %}"></div>
-                        <div class="bulb {% if s_col == 'GREEN' %}on GREEN{% endif %}"></div>
-                    </div>
-                    <div class="light-column col-west">
-                        <div class="bulb {% if w_col == 'RED' %}on RED{% endif %}"></div>
-                        <div class="bulb {% if w_col == 'YELLOW' %}on YELLOW{% endif %}"></div>
-                        <div class="bulb {% if w_col == 'GREEN' %}on GREEN{% endif %}"></div>
-                    </div>
-                    <div class="light-column col-east">
-                        <div class="bulb {% if e_col == 'RED' %}on RED{% endif %}"></div>
-                        <div class="bulb {% if e_col == 'YELLOW' %}on YELLOW{% endif %}"></div>
-                        <div class="bulb {% if e_col == 'GREEN' %}on GREEN{% endif %}"></div>
-                    </div>
-
-                    <!-- Số đếm cho từng cột -->
-                    <div class="countdown countdown-north">{{ t_N }}</div>
-                    <div class="countdown countdown-south">{{ t_S }}</div>
-                    <div class="countdown countdown-west">{{ t_W }}</div>
-                    <div class="countdown countdown-east">{{ t_E }}</div>
+          <div class="traffic-cross">
+            {% for d in [1,2,3,4] %}
+            <div class="traffic-slot {{ 'north' if d == 1 else 'south' if d == 2 else 'west' if d == 3 else 'east' }}">
+              <div class="traffic-column">
+                <div class="traffic-label" id="label-direction-{{ d }}">Hướng {{ d }}</div>
+                <div class="traffic-meta" id="label-direction-{{ d }}-meta"></div>
+                <div class="traffic-dual">
+                  <div class="traffic-group">
+                    <div class="traffic-group-label">Thẳng</div>
+                    <div id="d{{ d }}s-red" class="bulb red"></div>
+                    <div id="d{{ d }}s-yellow" class="bulb yellow"></div>
+                    <div id="d{{ d }}s-green" class="bulb green"></div>
+                  </div>
+                  <div class="traffic-group">
+                    <div class="traffic-group-label">Rẽ trái</div>
+                    <div id="d{{ d }}l-red" class="bulb red"></div>
+                    <div id="d{{ d }}l-yellow" class="bulb yellow"></div>
+                    <div id="d{{ d }}l-green" class="bulb green"></div>
+                  </div>
                 </div>
+              </div>
             </div>
+            {% endfor %}
+          </div>
         </div>
-        <div class="top-right">
-            <div class="info">
-                <p><b>Tên nút giao:</b> {{ node.intersection_name }}</p>
-                <p><b>Địa chỉ kết nối:</b> {{ node.addr }}</p>
-                <p><b>Thời gian client gửi:</b> {{ node.client_time }}</p>
-                {% if node.coords %}
-                    {% set lat = node.coords.lat or node.coords['lat'] %}
-                    {% set lon = node.coords.lon or node.coords['lon'] %}
-                    <p><b>Tọa độ:</b> {{ lat }}, {{ lon }}</p>
-                {% endif %}
-                {% set mode_txt = node.mode or '-' %}
-                <p><b>Chế độ:</b>
-                    <span class="badge
-                        {% if mode_txt == 'AUTO' %}badge-auto
-                        {% elif mode_txt == 'MANUAL' %}badge-manual
-                        {% elif mode_txt == 'AI' %}badge-ai
-                        {% endif %}">
-                        {{ mode_txt }}
-                    </span>
-                </p>
+      </div>
 
-                {% set cyc = node.cycle or {} %}
-                {% if cyc %}
-                    <p><b>Chu kỳ đèn:</b>
-                        NS xanh
-                        {{ cyc.ns_green or (cyc['ns_green'] if 'ns_green' in cyc else '-') }}s,
-                        NS vàng
-                        {{ cyc.ns_yellow or (cyc['ns_yellow'] if 'ns_yellow' in cyc else '-') }}s,
-                        EW xanh
-                        {{ cyc.ew_green or (cyc['ew_green'] if 'ew_green' in cyc else '-') }}s,
-                        EW vàng
-                        {{ cyc.ew_yellow or (cyc['ew_yellow'] if 'ew_yellow' in cyc else '-') }}s
-                    </p>
-                {% endif %}
-                <div class="mt-1">
-                    <strong>Tình trạng giao thông:</strong>
-                    {% set ts = (node.traffic_status or 'NORMAL')|upper %}
-                    {% if ts == 'NORMAL' %}
-                        <span class="badge badge-traffic-normal">Lưu thông tốt</span>
-                    {% elif ts == 'BUSY' %}
-                        <span class="badge badge-traffic-busy">Đông</span>
-                    {% elif ts == 'JAM' %}
-                        <span class="badge badge-traffic-jam">Ùn tắc</span>
-                    {% elif ts == 'INCIDENT' %}
-                        <span class="badge badge-traffic-incident">Sự cố</span>
-                    {% else %}
-                        <span class="badge bg-secondary">{{ ts }}</span>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
+      <div class="card">
+        <h2>Vị trí nút giao</h2>
+        <div class="small" id="dashboardCoordPreview">Chưa có tọa độ.</div>
+        <div id="dashboardMap"></div>
+      </div>
     </div>
 
-    <div class="layout">
-        <div class="layout-left">
-            {% set cam_list = node.cameras or [] %}
-            {% if not cam_list and node.camera %}
-                {% set cam_list = [node.camera] %}
-            {% endif %}
-            {% if node.mode == 'MANUAL' %}
-            <div class="panel" style="margin-top: 10px;">
-                <h3>Điều khiển tay 4 cột (MANUAL)</h3>
-                <form method="post" action="/node/{{ node.node_id }}/set" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
-                    <div style="min-width: 120px;">
-                        <label for="N_manual" style="font-size: 13px;">Cột Bắc (N)</label>
-                        <select id="N_manual" name="N" style="width: 100%; padding: 4px 6px;">
-                            <option value="RED" {% if n_col == 'RED' %}selected{% endif %}>Đỏ</option>
-                            <option value="YELLOW" {% if n_col == 'YELLOW' %}selected{% endif %}>Vàng</option>
-                            <option value="GREEN" {% if n_col == 'GREEN' %}selected{% endif %}>Xanh</option>
-                        </select>
-                    </div>
-                    <div style="min-width: 120px;">
-                        <label for="S_manual" style="font-size: 13px;">Cột Nam (S)</label>
-                        <select id="S_manual" name="S" style="width: 100%; padding: 4px 6px;">
-                            <option value="RED" {% if s_col == 'RED' %}selected{% endif %}>Đỏ</option>
-                            <option value="YELLOW" {% if s_col == 'YELLOW' %}selected{% endif %}>Vàng</option>
-                            <option value="GREEN" {% if s_col == 'GREEN' %}selected{% endif %}>Xanh</option>
-                        </select>
-                    </div>
-                    <div style="min-width: 120px;">
-                        <label for="E_manual" style="font-size: 13px;">Cột Đông (E)</label>
-                        <select id="E_manual" name="E" style="width: 100%; padding: 4px 6px;">
-                            <option value="RED" {% if e_col == 'RED' %}selected{% endif %}>Đỏ</option>
-                            <option value="YELLOW" {% if e_col == 'YELLOW' %}selected{% endif %}>Vàng</option>
-                            <option value="GREEN" {% if e_col == 'GREEN' %}selected{% endif %}>Xanh</option>
-                        </select>
-                    </div>
-                    <div style="min-width: 120px;">
-                        <label for="W_manual" style="font-size: 13px;">Cột Tây (W)</label>
-                        <select id="W_manual" name="W" style="width: 100%; padding: 4px 6px;">
-                            <option value="RED" {% if w_col == 'RED' %}selected{% endif %}>Đỏ</option>
-                            <option value="YELLOW" {% if w_col == 'YELLOW' %}selected{% endif %}>Vàng</option>
-                            <option value="GREEN" {% if w_col == 'GREEN' %}selected{% endif %}>Xanh</option>
-                        </select>
-                    </div>
-                    <div>
-                        <button type="submit" class="btn-primary">Gửi lệnh</button>
-                    </div>
-                </form>
-                <p style="font-size: 12px; color:#6b7280; margin-top:6px;">Chỉ sử dụng khi chế độ đang là MANUAL. Mỗi cột có thể chọn màu độc lập.</p>
-            </div>
-            {% endif %}
-            {% if cam_list %}
-            <div class="panel camera-panel">
-                <h3>Camera giám sát</h3>
-                <div class="camera-list">
-                    {% for cam in cam_list %}
-                        {% set cname = cam.name or cam['name'] if 'name' in cam else 'Camera ' ~ loop.index %}
-                        <div class="camera-item">
-                            <strong style="font-size: 13px;">{{ cname }}</strong>
-                            {% if cam.stream %}
-                                {% set stream = cam.stream %}
-                                {% if 'youtube.com' in stream or 'youtu.be' in stream %}
-                                    {% if 'watch?v=' in stream %}
-                                        {% set embed_url = stream.replace('watch?v=', 'embed/') %}
-                                    {% else %}
-                                        {% set embed_url = stream %}
-                                    {% endif %}
-                                    <div class="video-embed" style="margin-top:4px;">
-                                        <iframe
-                                            src="{{ embed_url }}"
-                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                            allowfullscreen
-                                            loading="lazy"
-                                        ></iframe>
-                                    </div>
-                                {% else %}
-                                    <video controls autoplay muted playsinline style="max-height:200px; width:100%; background:#000; margin-top:4px;">
-                                        <source src="{{ cam.stream }}" />
-                                    </video>
-                                {% endif %}
-                            {% elif cam.snapshot %}
-                                <img class="cam-snapshot" src="{{ cam.snapshot }}" alt="Camera snapshot"
-                                     style="max-height:200px; width:100%; object-fit:contain; background:#000; margin-top:4px;" />
-                            {% else %}
-                                <div style="font-size:12px; color:#6b7280; margin-top:4px;">Chưa cấu hình URL cho camera này.</div>
-                            {% endif %}
-                        </div>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
+    <div class="page" id="page-control" style="display:none;">
+      <div class="card">
+        <h2>Chọn chế độ</h2>
+        <button id="mode-auto" class="mode-btn" type="button" onclick="setMode('AUTO')">Tự động</button>
+        <button id="mode-manual" class="mode-btn secondary" type="button" onclick="setMode('MANUAL')">Bằng tay</button>
+        <button id="mode-night" class="mode-btn secondary" type="button" onclick="setMode('NIGHT')">Ban đêm</button>
+      </div>
+
+      <div class="card">
+        <h2>Điều khiển bằng tay 4 hướng</h2>
+        <div class="info-grid">
+          <div><label>Hướng Bắc</label><select id="manualN"><option value="GREEN">Xanh</option><option value="YELLOW">Vàng</option><option value="RED">Đỏ</option></select></div>
+          <div><label>Hướng Nam</label><select id="manualS"><option value="GREEN">Xanh</option><option value="YELLOW">Vàng</option><option value="RED">Đỏ</option></select></div>
+          <div><label>Hướng Đông</label><select id="manualE"><option value="GREEN">Xanh</option><option value="YELLOW">Vàng</option><option value="RED">Đỏ</option></select></div>
+          <div><label>Hướng Tây</label><select id="manualW"><option value="GREEN">Xanh</option><option value="YELLOW">Vàng</option><option value="RED">Đỏ</option></select></div>
         </div>
+        <button type="button" onclick="applyManual()">Áp dụng</button>
+      </div>
 
-        <div class="layout-right">
-            {% if node.coords %}
-            <!-- Bản đồ OpenStreetMap hiển thị vị trí nút giao -->
-            <div id="osm-map"></div>
-
-            <script
-                 src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-                 integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-                 crossorigin=""
-            ></script>
-            <script>
-                (function () {
-                    var lat = {{ lat|default(0) }};
-                    var lon = {{ lon|default(0) }};
-                    if (!lat && !lon) { return; }
-
-                    var map = L.map('osm-map').setView([lat, lon], 13);
-
-                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                        maxZoom: 19,
-                        attribution: '&copy; OpenStreetMap contributors'
-                    }).addTo(map);
-
-                    // Thước tỷ lệ bản đồ (tỉ lệ mét/km)
-                    L.control.scale({ metric: true, imperial: false }).addTo(map);
-
-                    L.marker([lat, lon]).addTo(map)
-                        .bindPopup({{ node.intersection_name|tojson }});
-                })();
-            </script>
-            {% endif %}
+      <div class="card">
+        <h2>Chu kỳ đèn</h2>
+        {% set cyc = node.cycle or {} %}
+        <div class="info-grid">
+          <div><label>NS xanh (s)</label><input id="ns_green" type="number" min="1" value="{{ cyc.get('ns_green', '') }}"></div>
+          <div><label>NS vàng (s)</label><input id="ns_yellow" type="number" min="1" value="{{ cyc.get('ns_yellow', '') }}"></div>
+          <div><label>EW xanh (s)</label><input id="ew_green" type="number" min="1" value="{{ cyc.get('ew_green', '') }}"></div>
+          <div><label>EW vàng (s)</label><input id="ew_yellow" type="number" min="1" value="{{ cyc.get('ew_yellow', '') }}"></div>
         </div>
+        <button type="button" onclick="saveCycle()">Lưu chu kỳ</button>
+      </div>
+
+      <div class="card">
+        <h2>Chu kỳ theo trụ (giây)</h2>
+        {% set pt = node.pole_timing or {} %}
+        <div class="timing-table">
+          {% for idx in [1,2,3,4] %}
+          {% set key = 'p' ~ idx %}
+          {% set p = pt.get(key, {}) %}
+          <div class="pole-block">
+            <div class="pole-title">Trụ Hướng {{ idx }}</div>
+            <div class="pole-lane">
+              <div class="lane-label">Thẳng</div>
+              <div class="lane-inputs">
+                <div class="input-group"><label>G</label><input id="{{ key }}_sg" type="number" min="0" step="1" value="{{ p.get('sg', 10) }}"></div>
+                <div class="input-group"><label>Y</label><input id="{{ key }}_sy" type="number" min="0" step="1" value="{{ p.get('sy', 2) }}"></div>
+                <div class="input-group"><label>R</label><input id="{{ key }}_sr" type="number" min="0" step="1" value="{{ p.get('sr', 8) }}"></div>
+              </div>
+              <div class="lane-bar" id="{{ key }}_straight_bar">
+                <div class="bar-seg green" id="{{ key }}_sg_bar">0s</div>
+                <div class="bar-seg yellow" id="{{ key }}_sy_bar">0s</div>
+                <div class="bar-seg red" id="{{ key }}_sr_bar">0s</div>
+              </div>
+            </div>
+
+            <div class="pole-lane">
+              <div class="lane-label">Rẽ trái</div>
+              <div class="lane-inputs four">
+                <div class="input-group"><label>R1</label><input id="{{ key }}_lr1" type="number" min="0" step="1" value="{{ p.get('lr1', 1) }}"></div>
+                <div class="input-group"><label>G</label><input id="{{ key }}_lg" type="number" min="0" step="1" value="{{ p.get('lg', 3) }}"></div>
+                <div class="input-group"><label>Y</label><input id="{{ key }}_ly" type="number" min="0" step="1" value="{{ p.get('ly', 1) }}"></div>
+                <div class="input-group"><label>R2</label><input id="{{ key }}_lr2" type="number" min="0" step="1" value="{{ p.get('lr2', 1) }}"></div>
+              </div>
+              <div class="lane-bar" id="{{ key }}_left_bar">
+                <div class="bar-seg red" id="{{ key }}_lr1_bar">0s</div>
+                <div class="bar-seg green" id="{{ key }}_lg_bar">0s</div>
+                <div class="bar-seg yellow" id="{{ key }}_ly_bar">0s</div>
+                <div class="bar-seg red" id="{{ key }}_lr2_bar">0s</div>
+              </div>
+            </div>
+
+            <div class="pole-toggle">
+              <input id="{{ key }}_leftEnabled" type="hidden" value="{{ p.get('leftEnabled', 1) }}">
+              <button class="secondary left-toggle" id="{{ key }}_left_toggle" type="button" onclick="toggleLeft({{ idx }})">Bật</button>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="timing-actions">
+          <button type="button" onclick="savePoleTiming()">Lưu cấu hình trụ</button>
+          <button type="button" class="secondary" onclick="syncModbus()">Đồng bộ Modbus</button>
+          <button type="button" class="secondary" onclick="disableAllLeft()">Tắt toàn bộ rẽ trái</button>
+          <button type="button" class="secondary" onclick="enableAllLeft()">Bật toàn bộ rẽ trái</button>
+        </div>
+        <div class="timing-status" id="modbusSyncStatus"></div>
+      </div>
     </div>
-</main>
 
-<!-- Popup cấu hình thông tin nút giao -->
-<div class="modal-backdrop" id="info-modal">
-    <div class="modal" onclick="event.stopPropagation();">
-        <div class="modal-header">
-            <h2 class="modal-title">Thông tin nút giao</h2>
-            <button type="button" class="modal-close" id="close-info">×</button>
+    <div class="page" id="page-config" style="display:none;">
+      <div class="card">
+        <h2>Tên nút giao &amp; hướng đi</h2>
+        <label for="intersectionName">Tên nút giao</label>
+        <input id="intersectionName" type="text" value="{{ node.intersection_name or '' }}">
+
+        <div class="info-grid">
+          <div><label>Hướng Bắc</label><input id="dirN" type="text" value="{{ dirs.N }}"></div>
+          <div><label>Hướng Nam</label><input id="dirS" type="text" value="{{ dirs.S }}"></div>
+          <div><label>Hướng Đông</label><input id="dirE" type="text" value="{{ dirs.E }}"></div>
+          <div><label>Hướng Tây</label><input id="dirW" type="text" value="{{ dirs.W }}"></div>
         </div>
-        <form method="post" action="/node/{{ node.node_id }}/settings">
-            <label for="intersection_name">Tên nút giao</label>
-            <input id="intersection_name" name="intersection_name" type="text" value="{{ node.intersection_name }}" />
 
-            <label for="intersection_type">Loại nút giao</label>
-            {% set itype = node.intersection_type or 'CROSS_4' %}
-            <select id="intersection_type" name="intersection_type">
-                <option value="CROSS_4" {% if itype == 'CROSS_4' %}selected{% endif %}>Ngã tư 4 ngả</option>
-                <option value="ROUND_5" {% if itype == 'ROUND_5' %}selected{% endif %}>Vòng xuyến 5 ngả</option>
-            </select>
+        <button type="button" class="secondary" onclick="saveNamingConfig()">Lưu thông tin</button>
+      </div>
 
-            <label for="dir_N">Tên hướng Bắc (N)</label>
-            <input id="dir_N" name="dir_N" type="text" value="{{ dirs.N }}" />
-
-            <label for="dir_S">Tên hướng Nam (S)</label>
-            <input id="dir_S" name="dir_S" type="text" value="{{ dirs.S }}" />
-
-            <label for="dir_E">Tên hướng Đông (E)</label>
-            <input id="dir_E" name="dir_E" type="text" value="{{ dirs.E }}" />
-
-            <label for="dir_W">Tên hướng Tây (W)</label>
-            <input id="dir_W" name="dir_W" type="text" value="{{ dirs.W }}" />
-
-            <div class="modal-footer">
-                <button type="button" class="btn-secondary" id="cancel-info">Hủy</button>
-                <button type="submit" class="btn-primary">Lưu</button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<!-- Popup cấu hình chế độ & chu kỳ đèn -->
-<div class="modal-backdrop" id="control-modal">
-    <div class="modal" onclick="event.stopPropagation();">
-        <div class="modal-header">
-            <h2 class="modal-title">Chế độ & chu kỳ đèn</h2>
-            <button type="button" class="modal-close" id="close-control">×</button>
+      <div class="card">
+        <h2>Vị trí trên bản đồ</h2>
+        {% set coords = node.coords or {} %}
+        <div class="coord-grid">
+          <div><label>Vĩ độ (lat)</label><input id="lat" type="number" step="0.000001" value="{{ coords.get('lat', '') }}"></div>
+          <div><label>Kinh độ (lon)</label><input id="lon" type="number" step="0.000001" value="{{ coords.get('lon', '') }}"></div>
         </div>
-        <form method="post" action="/node/{{ node.node_id }}/control">
-            <label for="mode_ctrl">Chế độ điều khiển</label>
-            <select id="mode_ctrl" name="mode">
-                <option value="">(Giữ nguyên)</option>
-                <option value="MANUAL" {% if node.mode == 'MANUAL' %}selected{% endif %}>MANUAL (đk các đèn bằng tay)</option>
-                <option value="AUTO" {% if node.mode == 'AUTO' %}selected{% endif %}>AUTO (chạy theo chu kỳ được set)</option>
-                <option value="AI" {% if node.mode == 'AI' %}selected{% endif %}>AI (đk bằng AI)</option>
-            </select>
-
-            {% set cyc = node.cycle or {} %}
-            <label for="ns_green">NS xanh (giây)</label>
-            <input id="ns_green" name="ns_green" type="number" min="1" value="{{ cyc.ns_green or cyc['ns_green'] if cyc.ns_green is defined or 'ns_green' in cyc else '' }}" />
-
-            <label for="ns_yellow">NS vàng (giây)</label>
-            <input id="ns_yellow" name="ns_yellow" type="number" min="1" value="{{ cyc.ns_yellow or cyc['ns_yellow'] if cyc.ns_yellow is defined or 'ns_yellow' in cyc else '' }}" />
-
-            <label for="ew_green">EW xanh (giây)</label>
-            <input id="ew_green" name="ew_green" type="number" min="1" value="{{ cyc.ew_green or cyc['ew_green'] if cyc.ew_green is defined or 'ew_green' in cyc else '' }}" />
-
-            <label for="ew_yellow">EW vàng (giây)</label>
-            <input id="ew_yellow" name="ew_yellow" type="number" min="1" value="{{ cyc.ew_yellow or cyc['ew_yellow'] if cyc.ew_yellow is defined or 'ew_yellow' in cyc else '' }}" />
-
-            <div class="modal-footer">
-                <button type="button" class="btn-secondary" id="cancel-control">Hủy</button>
-                <button type="submit" class="btn-primary">Lưu</button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<!-- Popup cấu hình camera -->
-<div class="modal-backdrop" id="camera-modal">
-    <div class="modal" onclick="event.stopPropagation();">
-        <div class="modal-header">
-            <h2 class="modal-title">Cấu hình camera</h2>
-            <button type="button" class="modal-close" id="close-camera">×</button>
+        <div class="small" id="coordPreview" style="margin-bottom:8px;">Chỉnh vị trí trực tiếp bằng cách kéo ghim trên bản đồ.</div>
+        <div style="display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+          <button type="button" onclick="applyCoordinatesFromInputs()">Cập nhật từ tọa độ</button>
+          <button type="button" class="secondary" onclick="saveLocationConfig()">Lưu vị trí</button>
         </div>
-        <form method="post" action="/node/{{ node.node_id }}/camera">
-            {% set cam_list = node.cameras or [] %}
-            {% if not cam_list and node.camera %}
-                {% set cam_list = [node.camera] %}
-            {% endif %}
-
-            <div id="camera-rows">
-                {% for cam in cam_list %}
-                <div class="camera-row" style="border:1px solid #e5e7eb; border-radius:6px; padding:8px; margin-top:8px;">
-                    {% set cname = cam.name or cam['name'] if 'name' in cam else '' %}
-                    <label>Tên camera</label>
-                    <input name="cam_name" type="text" value="{{ cname }}" />
-
-                    <label>URL snapshot</label>
-                    <input name="cam_snapshot" type="text" value="{{ cam.snapshot or cam['snapshot'] if cam.snapshot is defined or 'snapshot' in cam else '' }}" />
-
-                    <label>URL stream</label>
-                    <input name="cam_stream" type="text" value="{{ cam.stream or cam['stream'] if cam.stream is defined or 'stream' in cam else '' }}" />
-                </div>
-                {% endfor %}
-
-                {# Hàng trống để thêm camera mới #}
-                <div class="camera-row" style="border:1px dashed #cbd5f5; border-radius:6px; padding:8px; margin-top:8px;">
-                    <label>Tên camera</label>
-                    <input name="cam_name" type="text" />
-
-                    <label>URL snapshot</label>
-                    <input name="cam_snapshot" type="text" />
-
-                    <label>URL stream</label>
-                    <input name="cam_stream" type="text" />
-                </div>
-            </div>
-
-            <div style="margin-top:8px; text-align:right;">
-                <button type="button" class="btn-secondary" id="add-camera-row">+ Thêm camera</button>
-            </div>
-
-            <div class="modal-footer">
-                <button type="button" class="btn-secondary" id="cancel-camera">Hủy</button>
-                <button type="submit" class="btn-primary">Lưu</button>
-            </div>
-        </form>
+        <div id="map"></div>
+      </div>
     </div>
-</div>
+  </div>
 
-<script>
-    // Cập nhật trạng thái node mỗi 1 giây mà không reload trang (tránh nhấp nháy bản đồ)
-    (function () {
-        const nodeId = {{ node.node_id|tojson }};
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script>
+    var nodeId = {{ node.node_id|tojson }};
+    var dirs = {{ dirs|tojson }};
+    var nodeCoords = {{ (node.coords or {})|tojson }};
+    var map, marker, dashboardMap, dashboardMarker;
+    var poleTiming = {{ (node.pole_timing or {})|tojson }};
 
-        function updateStatus() {
-            fetch(`/api/node/${nodeId}/status`)
-                .then(r => r.ok ? r.json() : null)
-                .then(data => {
-                    if (!data) return;
+    function setPage(name) {
+      document.querySelectorAll('.page').forEach(function (p) { p.style.display = 'none'; });
+      var page = document.getElementById('page-' + name);
+      if (page) page.style.display = 'block';
+      document.querySelectorAll('.nav-tab').forEach(function (t) {
+        t.classList.toggle('active', t.getAttribute('data-page') === name);
+      });
+      setTimeout(function () {
+        if (name === 'config' && map) map.invalidateSize();
+        if (name === 'dashboard' && dashboardMap) dashboardMap.invalidateSize();
+      }, 100);
+    }
 
-                    // Cập nhật text thời gian client gửi
-                    const infoDiv = document.querySelector('.info');
-                    if (infoDiv && data.client_time) {
-                        const pList = infoDiv.querySelectorAll('p');
-                        if (pList.length >= 3) {
-                            pList[2].innerHTML = `<b>Thời gian client gửi:</b> ${data.client_time}`;
-                        }
-                    }
+    function initNav() {
+      document.querySelectorAll('.nav-tab').forEach(function (tab) {
+        tab.addEventListener('click', function () { setPage(tab.getAttribute('data-page')); });
+      });
+      setPage('dashboard');
+    }
 
-                    const status = data.status || {};
-                    // Màu theo từng cột, fallback về NS/EW nếu chưa có
-                    const nCol = status.N || status.NS || 'UNKNOWN';
-                    const sCol = status.S || status.NS || nCol;
-                    const eCol = status.E || status.EW || 'UNKNOWN';
-                    const wCol = status.W || status.EW || eCol;
-                    const tN = status.timer_N ?? 0;
-                    const tS = status.timer_S ?? 0;
-                    const tE = status.timer_E ?? 0;
-                    const tW = status.timer_W ?? 0;
+    function setBulb(id, on) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      if (on) el.classList.add('on');
+      else el.classList.remove('on');
+    }
 
-                    // Nếu node đang ở chế độ MANUAL thì không hiển thị đếm lùi (để "-")
-                    const mode = (data.mode || '').toUpperCase();
-                    const showCountdown = mode !== 'MANUAL';
+    function paintDirection(prefix, color) {
+      setBulb(prefix + 'red', color === 'RED');
+      setBulb(prefix + 'yellow', color === 'YELLOW');
+      setBulb(prefix + 'green', color === 'GREEN');
+    }
 
-                    // Cập nhật bóng đèn trên sơ đồ
-                    function setBulbs(selectorPrefix, color) {
-                        ['RED', 'YELLOW', 'GREEN'].forEach(c => {
-                            const el = document.querySelector(`${selectorPrefix} .bulb.on.${c}`);
-                            if (el) el.classList.remove('on', c);
-                        });
-                        const col = document.querySelector(selectorPrefix);
-                        if (!col) return;
-                        const bulbs = col.querySelectorAll('.bulb');
-                        if (color === 'RED') bulbs[0].className = 'bulb on RED';
-                        else if (color === 'YELLOW') bulbs[1].className = 'bulb on YELLOW';
-                        else if (color === 'GREEN') bulbs[2].className = 'bulb on GREEN';
-                    }
+    function inferPhase(status) {
+      var ns = (status.NS || status.N || '').toUpperCase();
+      var ew = (status.EW || status.E || '').toUpperCase();
+      return 'NS:' + (ns || '-') + ' | EW:' + (ew || '-');
+    }
 
-                    setBulbs('.col-north', nCol);
-                    setBulbs('.col-south', sCol);
-                    setBulbs('.col-west', wCol);
-                    setBulbs('.col-east', eCol);
+    function updateDirectionLabels() {
+      var names = [dirs.N || 'Hướng 1', dirs.S || 'Hướng 2', dirs.W || 'Hướng 3', dirs.E || 'Hướng 4'];
+      for (var i = 1; i <= 4; i++) {
+        var el = document.getElementById('label-direction-' + i);
+        if (el) el.textContent = names[i - 1];
+      }
+    }
 
-                    // Cập nhật số đếm bốn cột
-                    const cdN = document.querySelector('.countdown-north');
-                    const cdS = document.querySelector('.countdown-south');
-                    const cdW = document.querySelector('.countdown-west');
-                    const cdE = document.querySelector('.countdown-east');
-                    if (showCountdown) {
-                        if (cdN) cdN.textContent = tN;
-                        if (cdS) cdS.textContent = tS;
-                        if (cdW) cdW.textContent = tW;
-                        if (cdE) cdE.textContent = tE;
-                    } else {
-                        if (cdN) cdN.textContent = '-';
-                        if (cdS) cdS.textContent = '-';
-                        if (cdW) cdW.textContent = '-';
-                        if (cdE) cdE.textContent = '-';
-                    }
+    function updateStatusView(data) {
+      var status = data.status || {};
+      var n = (status.N || status.NS || 'RED').toUpperCase();
+      var s = (status.S || status.NS || n).toUpperCase();
+      var e = (status.E || status.EW || 'RED').toUpperCase();
+      var w = (status.W || status.EW || e).toUpperCase();
 
-                    function setCountdownColor(el, color) {
-                        if (!el) return;
-                        el.classList.remove('countdown-red', 'countdown-yellow', 'countdown-green');
-                        if (color === 'RED') el.classList.add('countdown-red');
-                        else if (color === 'YELLOW') el.classList.add('countdown-yellow');
-                        else if (color === 'GREEN') el.classList.add('countdown-green');
-                    }
+      paintDirection('d1s-', n); paintDirection('d1l-', n);
+      paintDirection('d2s-', s); paintDirection('d2l-', s);
+      paintDirection('d3s-', w); paintDirection('d3l-', w);
+      paintDirection('d4s-', e); paintDirection('d4l-', e);
 
-                    // Đếm ngược dùng màu gần đúng theo hai trục, trừ khi MANUAL thì giữ nguyên màu hiện tại
-                    if (showCountdown) {
-                        setCountdownColor(cdN, nCol);
-                        setCountdownColor(cdS, sCol);
-                        setCountdownColor(cdW, wCol);
-                        setCountdownColor(cdE, eCol);
-                    }
-                })
-                .catch(() => {});
-        }
+      var tN = Number(status.timer_N || 0);
+      var tS = Number(status.timer_S || 0);
+      var tE = Number(status.timer_E || 0);
+      var tW = Number(status.timer_W || 0);
+      document.getElementById('label-direction-1-meta').textContent = tN + 's';
+      document.getElementById('label-direction-2-meta').textContent = tS + 's';
+      document.getElementById('label-direction-3-meta').textContent = tW + 's';
+      document.getElementById('label-direction-4-meta').textContent = tE + 's';
 
-        setInterval(updateStatus, 1000);
-    })();
+      document.getElementById('mode').textContent = (data.mode || '-').toUpperCase();
+      document.getElementById('phase').textContent = inferPhase(status);
+      document.getElementById('remaining').textContent = Math.max(tN, tS, tE, tW);
+      document.getElementById('statusMsg').textContent = (data.last_seen_sec <= 5) ? 'Online' : ('Mất kết nối ' + data.last_seen_sec + 's');
 
-        // Nếu camera dùng snapshot, tự động refresh ảnh mỗi 5 giây
-        (function () {
-            const imgs = document.querySelectorAll('.cam-snapshot');
-            if (!imgs.length) return;
-            const bases = Array.from(imgs).map(img => img.getAttribute('src'));
-            setInterval(() => {
-                imgs.forEach((img, idx) => {
-                    const base = bases[idx];
-                    if (!base) return;
-                    const url = base + (base.includes('?') ? '&' : '?') + '_ts=' + Date.now();
-                    img.src = url;
-                });
-            }, 5000);
-        })();
+      document.getElementById('mode-auto').classList.toggle('active', (data.mode || '').toUpperCase() === 'AUTO');
+      document.getElementById('mode-manual').classList.toggle('active', (data.mode || '').toUpperCase() === 'MANUAL');
+      document.getElementById('mode-night').classList.toggle('active', (data.mode || '').toUpperCase() === 'NIGHT');
+    }
 
-    // Mở/đóng các popup cấu hình: thông tin, điều khiển/chu kỳ, camera
-    (function () {
-        function setupModal(openId, modalId, closeId, cancelId) {
-            const modal = document.getElementById(modalId);
-            const openBtn = document.getElementById(openId);
-            if (!modal || !openBtn) return;
-            const closeBtn = closeId ? document.getElementById(closeId) : null;
-            const cancelBtn = cancelId ? document.getElementById(cancelId) : null;
+    function pollStatus() {
+      fetch('/api/node/' + encodeURIComponent(nodeId) + '/status')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data) return;
+          updateStatusView(data);
+        })
+        .catch(function () {});
+    }
 
-            function openModal() {
-                modal.classList.add('show');
-            }
-            function closeModal() {
-                modal.classList.remove('show');
-            }
+    function setMode(mode) {
+      var body = new URLSearchParams();
+      body.append('mode', mode);
+      fetch('/node/' + encodeURIComponent(nodeId) + '/control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+      }).then(function () { pollStatus(); });
+    }
 
-            openBtn.addEventListener('click', openModal);
-            if (closeBtn) closeBtn.addEventListener('click', closeModal);
-            if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
-            modal.addEventListener('click', function (e) {
-                if (e.target === modal) closeModal();
+    function applyManual() {
+      var body = new URLSearchParams();
+      body.append('N', document.getElementById('manualN').value);
+      body.append('S', document.getElementById('manualS').value);
+      body.append('E', document.getElementById('manualE').value);
+      body.append('W', document.getElementById('manualW').value);
+      fetch('/node/' + encodeURIComponent(nodeId) + '/set', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+      }).then(function () { pollStatus(); });
+    }
+
+    function saveCycle() {
+      var body = new URLSearchParams();
+      body.append('ns_green', document.getElementById('ns_green').value || '');
+      body.append('ns_yellow', document.getElementById('ns_yellow').value || '');
+      body.append('ew_green', document.getElementById('ew_green').value || '');
+      body.append('ew_yellow', document.getElementById('ew_yellow').value || '');
+      fetch('/node/' + encodeURIComponent(nodeId) + '/control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+      }).then(function () { pollStatus(); });
+    }
+
+    function savePoleTiming() {
+      var body = new URLSearchParams();
+      ['p1', 'p2', 'p3', 'p4'].forEach(function (p) {
+        ['sg', 'sy', 'sr', 'lr1', 'lg', 'ly', 'lr2', 'leftEnabled'].forEach(function (k) {
+          var el = document.getElementById(p + '_' + k);
+          if (!el) return;
+          body.append(p + '_' + k, el.value || '0');
+        });
+      });
+
+      fetch('/node/' + encodeURIComponent(nodeId) + '/pole_timing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+      }).then(function () {
+        var statusEl = document.getElementById('modbusSyncStatus');
+        if (statusEl) statusEl.textContent = 'Đã lưu cấu hình trụ';
+        pollStatus();
+      });
+    }
+
+    function parseSeconds(value) {
+      var num = parseInt(value, 10);
+      if (!isFinite(num) || num < 0) return 0;
+      return num;
+    }
+
+    function updateSegment(segId, value) {
+      var seg = document.getElementById(segId);
+      if (!seg) return;
+      var size = value > 0 ? value : 0.1;
+      seg.style.flexGrow = size;
+      seg.textContent = value + 's';
+    }
+
+    function applyLeftEnabled(index) {
+      var key = 'p' + index;
+      var enabled = !!(poleTiming[key] && poleTiming[key].leftEnabled);
+      var btn = document.getElementById(key + '_left_toggle');
+      if (btn) {
+        btn.textContent = enabled ? 'Bật' : 'Tắt';
+        if (enabled) btn.classList.remove('off');
+        else btn.classList.add('off');
+      }
+
+      ['lr1', 'lg', 'ly', 'lr2'].forEach(function (field) {
+        var input = document.getElementById(key + '_' + field);
+        if (input) input.disabled = !enabled;
+      });
+
+      var leftBar = document.getElementById(key + '_left_bar');
+      if (leftBar) {
+        if (enabled) leftBar.classList.remove('off');
+        else leftBar.classList.add('off');
+      }
+    }
+
+    function updatePoleBars(index) {
+      var key = 'p' + index;
+      poleTiming[key] = poleTiming[key] || {};
+      poleTiming[key].sg = parseSeconds(document.getElementById(key + '_sg').value);
+      poleTiming[key].sy = parseSeconds(document.getElementById(key + '_sy').value);
+      poleTiming[key].sr = parseSeconds(document.getElementById(key + '_sr').value);
+      poleTiming[key].lr1 = parseSeconds(document.getElementById(key + '_lr1').value);
+      poleTiming[key].lg = parseSeconds(document.getElementById(key + '_lg').value);
+      poleTiming[key].ly = parseSeconds(document.getElementById(key + '_ly').value);
+      poleTiming[key].lr2 = parseSeconds(document.getElementById(key + '_lr2').value);
+
+      updateSegment(key + '_sg_bar', poleTiming[key].sg);
+      updateSegment(key + '_sy_bar', poleTiming[key].sy);
+      updateSegment(key + '_sr_bar', poleTiming[key].sr);
+      updateSegment(key + '_lr1_bar', poleTiming[key].leftEnabled ? poleTiming[key].lr1 : 0);
+      updateSegment(key + '_lg_bar', poleTiming[key].leftEnabled ? poleTiming[key].lg : 0);
+      updateSegment(key + '_ly_bar', poleTiming[key].leftEnabled ? poleTiming[key].ly : 0);
+      updateSegment(key + '_lr2_bar', poleTiming[key].leftEnabled ? poleTiming[key].lr2 : 0);
+    }
+
+    function bindPoleInputEvents() {
+      [1, 2, 3, 4].forEach(function (idx) {
+        var key = 'p' + idx;
+        ['sg', 'sy', 'sr', 'lr1', 'lg', 'ly', 'lr2'].forEach(function (field) {
+          var input = document.getElementById(key + '_' + field);
+          if (input) {
+            input.addEventListener('input', function () {
+              updatePoleBars(idx);
             });
-        }
+          }
+        });
+      });
+    }
 
-        setupModal('open-info', 'info-modal', 'close-info', 'cancel-info');
-        setupModal('open-control', 'control-modal', 'close-control', 'cancel-control');
-        setupModal('open-camera', 'camera-modal', 'close-camera', 'cancel-camera');
+    function initPoleTimingUI() {
+      [1, 2, 3, 4].forEach(function (idx) {
+        var key = 'p' + idx;
+        poleTiming[key] = poleTiming[key] || {};
+        var p = poleTiming[key];
+        p.sg = parseSeconds(p.sg != null ? p.sg : 10);
+        p.sy = parseSeconds(p.sy != null ? p.sy : 2);
+        p.sr = parseSeconds(p.sr != null ? p.sr : 8);
+        p.lr1 = parseSeconds(p.lr1 != null ? p.lr1 : 1);
+        p.lg = parseSeconds(p.lg != null ? p.lg : 3);
+        p.ly = parseSeconds(p.ly != null ? p.ly : 1);
+        p.lr2 = parseSeconds(p.lr2 != null ? p.lr2 : 1);
+        p.leftEnabled = p.leftEnabled !== 0 && p.leftEnabled !== false;
 
-        // Thêm dòng camera mới trong popup cấu hình camera
-        const addBtn = document.getElementById('add-camera-row');
-        const rowsContainer = document.getElementById('camera-rows');
-        if (addBtn && rowsContainer) {
-            addBtn.addEventListener('click', function () {
-                const tmpl = document.createElement('div');
-                tmpl.className = 'camera-row';
-                tmpl.style.border = '1px dashed #cbd5f5';
-                tmpl.style.borderRadius = '6px';
-                tmpl.style.padding = '8px';
-                tmpl.style.marginTop = '8px';
-                tmpl.innerHTML = `
-                    <label>Tên camera</label>
-                    <input name="cam_name" type="text" />
+        document.getElementById(key + '_sg').value = p.sg;
+        document.getElementById(key + '_sy').value = p.sy;
+        document.getElementById(key + '_sr').value = p.sr;
+        document.getElementById(key + '_lr1').value = p.lr1;
+        document.getElementById(key + '_lg').value = p.lg;
+        document.getElementById(key + '_ly').value = p.ly;
+        document.getElementById(key + '_lr2').value = p.lr2;
+        document.getElementById(key + '_leftEnabled').value = p.leftEnabled ? 1 : 0;
 
-                    <label>URL snapshot</label>
-                    <input name="cam_snapshot" type="text" />
+        applyLeftEnabled(idx);
+        updatePoleBars(idx);
+      });
+    }
 
-                    <label>URL stream</label>
-                    <input name="cam_stream" type="text" />
-                `;
-                rowsContainer.appendChild(tmpl);
-            });
-        }
-    })();
-</script>
+    function toggleLeft(poleId) {
+      var key = 'p' + poleId;
+      poleTiming[key] = poleTiming[key] || {};
+      poleTiming[key].leftEnabled = !poleTiming[key].leftEnabled;
+      document.getElementById(key + '_leftEnabled').value = poleTiming[key].leftEnabled ? 1 : 0;
+      applyLeftEnabled(poleId);
+      updatePoleBars(poleId);
+    }
+
+    function disableAllLeft() {
+      [1, 2, 3, 4].forEach(function (idx) {
+        var key = 'p' + idx;
+        poleTiming[key] = poleTiming[key] || {};
+        poleTiming[key].leftEnabled = false;
+        document.getElementById(key + '_leftEnabled').value = 0;
+        applyLeftEnabled(idx);
+        updatePoleBars(idx);
+      });
+      savePoleTiming();
+    }
+
+    function enableAllLeft() {
+      [1, 2, 3, 4].forEach(function (idx) {
+        var key = 'p' + idx;
+        poleTiming[key] = poleTiming[key] || {};
+        poleTiming[key].leftEnabled = true;
+        document.getElementById(key + '_leftEnabled').value = 1;
+        applyLeftEnabled(idx);
+        updatePoleBars(idx);
+      });
+      savePoleTiming();
+    }
+
+    function syncModbus() {
+      var statusEl = document.getElementById('modbusSyncStatus');
+      if (statusEl) {
+        statusEl.textContent = 'Đồng bộ Modbus chưa bật ở server này.';
+      }
+    }
+
+    function saveNamingConfig() {
+      var body = new URLSearchParams();
+      body.append('intersection_name', document.getElementById('intersectionName').value || '');
+      body.append('dir_N', document.getElementById('dirN').value || '');
+      body.append('dir_S', document.getElementById('dirS').value || '');
+      body.append('dir_E', document.getElementById('dirE').value || '');
+      body.append('dir_W', document.getElementById('dirW').value || '');
+      fetch('/node/' + encodeURIComponent(nodeId) + '/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+      }).then(function () {
+        dirs.N = document.getElementById('dirN').value;
+        dirs.S = document.getElementById('dirS').value;
+        dirs.E = document.getElementById('dirE').value;
+        dirs.W = document.getElementById('dirW').value;
+        document.getElementById('intersectionTitle').textContent = document.getElementById('intersectionName').value || nodeId;
+        updateDirectionLabels();
+      });
+    }
+
+    function updateMapLocation(lat, lon, recenter) {
+      lat = Number(lat);
+      lon = Number(lon);
+      if (!isFinite(lat) || !isFinite(lon)) return;
+
+      document.getElementById('lat').value = lat.toFixed(6);
+      document.getElementById('lon').value = lon.toFixed(6);
+      document.getElementById('coordPreview').textContent = 'Tọa độ đang chọn: ' + lat.toFixed(6) + ', ' + lon.toFixed(6);
+      document.getElementById('dashboardCoordPreview').textContent = 'Tọa độ: ' + lat.toFixed(6) + ', ' + lon.toFixed(6);
+
+      if (marker) marker.setLatLng([lat, lon]);
+      if (dashboardMarker) dashboardMarker.setLatLng([lat, lon]);
+      if (map && recenter) map.setView([lat, lon], Math.max(map.getZoom(), 14));
+      if (dashboardMap) dashboardMap.setView([lat, lon], 15);
+    }
+
+    function applyCoordinatesFromInputs() {
+      var lat = Number(document.getElementById('lat').value);
+      var lon = Number(document.getElementById('lon').value);
+      if (!isFinite(lat) || !isFinite(lon)) return;
+      updateMapLocation(lat, lon, true);
+    }
+
+    function saveLocationConfig() {
+      var lat = Number(document.getElementById('lat').value);
+      var lon = Number(document.getElementById('lon').value);
+      if (!isFinite(lat) || !isFinite(lon)) return;
+
+      var body = new URLSearchParams();
+      body.append('lat', String(lat));
+      body.append('lon', String(lon));
+      fetch('/node/' + encodeURIComponent(nodeId) + '/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+      }).then(function () {
+        nodeCoords.lat = lat;
+        nodeCoords.lon = lon;
+        updateMapLocation(lat, lon, false);
+      });
+    }
+
+    function initMaps() {
+      var lat = Number(nodeCoords.lat || 0);
+      var lon = Number(nodeCoords.lon || 0);
+      if (!lat && !lon) {
+        lat = 21.0278;
+        lon = 105.8342;
+      }
+
+      map = L.map('map').setView([lat, lon], 14);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map);
+
+      marker = L.marker([lat, lon], { draggable: true }).addTo(map);
+      map.on('click', function (e) {
+        updateMapLocation(e.latlng.lat, e.latlng.lng, true);
+      });
+      marker.on('dragend', function () {
+        var p = marker.getLatLng();
+        updateMapLocation(p.lat, p.lng, false);
+      });
+
+      dashboardMap = L.map('dashboardMap', {
+        zoomControl: false,
+        dragging: false,
+        scrollWheelZoom: false,
+        doubleClickZoom: false,
+        boxZoom: false,
+        keyboard: false,
+        tap: false,
+        touchZoom: false
+      }).setView([lat, lon], 15);
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(dashboardMap);
+
+      dashboardMarker = L.marker([lat, lon]).addTo(dashboardMap);
+      updateMapLocation(lat, lon, false);
+    }
+
+    window.addEventListener('load', function () {
+      updateDirectionLabels();
+      initNav();
+      initMaps();
+      bindPoleInputEvents();
+      initPoleTimingUI();
+      pollStatus();
+      setInterval(pollStatus, 1000);
+    });
+  </script>
 </body>
 </html>

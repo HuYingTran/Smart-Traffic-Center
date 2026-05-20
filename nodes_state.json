@@ -1,0 +1,110 @@
+{
+  "nga_tu_1": {
+    "addr": [
+      "http",
+      "heartbeat"
+    ],
+    "last_seen": 1779218056.94678,
+    "client_ts": 196,
+    "status": {
+      "p1": {
+        "sg": 10,
+        "sy": 2,
+        "sr": 8,
+        "lr1": 1,
+        "lg": 3,
+        "ly": 1,
+        "lr2": 1,
+        "leftEnabled": 0
+      },
+      "p2": {
+        "sg": 10,
+        "sy": 2,
+        "sr": 8,
+        "lr1": 1,
+        "lg": 3,
+        "ly": 1,
+        "lr2": 1,
+        "leftEnabled": 0
+      },
+      "p3": {
+        "sg": 10,
+        "sy": 2,
+        "sr": 8,
+        "lr1": 1,
+        "lg": 3,
+        "ly": 1,
+        "lr2": 1,
+        "leftEnabled": 0
+      },
+      "p4": {
+        "sg": 10,
+        "sy": 2,
+        "sr": 8,
+        "lr1": 1,
+        "lg": 3,
+        "ly": 1,
+        "lr2": 1,
+        "leftEnabled": 0
+      }
+    },
+    "mode": "AUTO",
+    "meta": {
+      "intersection_name": "Ngã tư Lê Đức Thọ",
+      "coords": {
+        "lat": 21.03780365,
+        "lon": 105.7722473
+      },
+      "directions": {},
+      "intersection_type": "CROSS_4",
+      "mac": null,
+      "camera": {},
+      "cameras": [],
+      "cycle": {},
+      "pole_timing": {
+        "p1": {
+          "sg": 10,
+          "sy": 2,
+          "sr": 8,
+          "lr1": 1,
+          "lg": 3,
+          "ly": 1,
+          "lr2": 1,
+          "leftEnabled": 0
+        },
+        "p2": {
+          "sg": 10,
+          "sy": 2,
+          "sr": 8,
+          "lr1": 1,
+          "lg": 3,
+          "ly": 1,
+          "lr2": 1,
+          "leftEnabled": 0
+        },
+        "p3": {
+          "sg": 10,
+          "sy": 2,
+          "sr": 8,
+          "lr1": 1,
+          "lg": 3,
+          "ly": 1,
+          "lr2": 1,
+          "leftEnabled": 0
+        },
+        "p4": {
+          "sg": 10,
+          "sy": 2,
+          "sr": 8,
+          "lr1": 1,
+          "lg": 3,
+          "ly": 1,
+          "lr2": 1,
+          "leftEnabled": 0
+        }
+      }
+    },
+    "traffic_status": "NORMAL",
+    "traffic_note": ""
+  }
+}
